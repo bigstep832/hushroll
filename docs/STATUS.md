@@ -11,7 +11,7 @@
 | ZIP-321 payroll draft | offline-tested | Exact indexed batch, single-recipient requests, total zats and validation passed `node test.cjs`. See [wallet handoff](wallet.md) |
 | Wallet review snapshot | offline-tested | The employer desk uses `plan.prepareReview` to freeze values and validates the snapshot before copying a batch or fallback. Zingo PC checks are pending |
 | Integrated desk preview | offline-tested | 28 mock-DOM and client checks passed. Node preview HTTP passed for the payroll deep link, all four assets, disabled API and rejection of private file paths |
-| Employer faucet funding | live-verified | Fauzec Testnet status confirmed 1.00000000 TAZ at block 4755409. The Zingo spendable balance still needs a wallet-side check |
+| Employer faucet funding | blocked | Fauzec reported 1.00000000 TAZ confirmed at block 4755409. Independent compact-block reads from FastZ and zec.rocks Testnet NU8 did not contain the faucet transaction, and the synced wallet was reported to have no incoming history. Current-chain funding remains unverified |
 | Actual batch transfer | blocked | Check spendable balance, current shielded route and quote the wallet fee, then obtain owner approval and verify both receipts |
 | CipherPay Testnet | blocked | Public documentation opened; credentials and an actual invoice/receipt check are pending |
 | Separate real report payment | blocked | Dedicated service wallet/order and confirmed receipt pending |
