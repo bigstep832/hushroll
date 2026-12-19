@@ -73,6 +73,6 @@ GitHub Actions runs the same offline checks. See [verification status](docs/STAT
 
 This is a single-user local Testnet demo. The manual exchange quote is illustrative. Address screening in the browser checks format; Zingo verifies the actual address and route. ZIP-321 text contains recipient addresses and amounts, so keep it local, clear it from the clipboard after use and keep it out of recordings.
 
-The separate report payment and paid Overpay response require a live run before the challenge flow can be marked verified. See [verification status](docs/STATUS.md) for the evidence to date.
+The separate Testnet report payment was verified through the operator flow. The paid Overpay response still requires a live run before the full challenge flow can be marked verified. See [verification status](docs/STATUS.md) for the evidence to date.
 
 The project uses an AI-generated ChatGPT/Codex starter and subsequent Codex-assisted development. The team built the employer interface, wallet handoff, local receipt matching, and separate report flow. FastAPI and Uvicorn run the local service. Zingo PC is an external wallet.

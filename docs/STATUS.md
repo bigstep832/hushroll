@@ -16,8 +16,8 @@
 | Testnet server mode | live-verified | The team reported that the confirmed payout ran with Custom server selection. An earlier indexer rejected the NU8 consensus branch. The demo runbook specifies Custom and records the Testnet endpoints checked |
 | CipherPay Testnet | blocked | Public documentation opened; credentials and an actual invoice/receipt check are pending |
 | Integrated paid-review backend | offline-tested | Local API tests verify that missing configuration or a failed catalog check issues no invoice. A separate offline test exercises operator verification, one paid-call reservation, and repeated result reads with a fake provider |
-| Separate real report payment | blocked | Dedicated service wallet/order and confirmed receipt pending |
+| Separate real report payment | live-verified | On December 20, 2026, FastZ and zec.rocks independently located the report transaction in Testnet block 4763952 with 10 confirmations at the time of the check. The owner reported exactly 0.00100000 TAZ in the dedicated Hushroll Reports wallet in Zingo PC 3.1.1 (build 210), with a matching transaction ID. The operator recorded 100,000 zats against the second invoice, and the live local API returned `payment_confirmed` / `operator_verified` |
 | Overpay live inference | blocked | On December 20, 2026, the public catalog responded HTTP 200 and listed the metered model `openai/gpt-5-mini`. Developer credits/token and an approved paid call are pending |
 | Release and submission | blocked | Clean clone, CI evidence, live demo and judge access pending |
 
-The Testnet payroll batch is confirmed. Receipt amounts are based on the two recipient wallet views reported by the owner. The separate report payment and paid provider call are still pending.
+The Testnet payroll batch and the second invoice's separate report payment are confirmed. Receipt amounts are based on the recipient wallet views reported by the owner. An earlier overpayment was kept separate and did not qualify the first invoice as paid. Paid Overpay inference is still pending.
