@@ -130,6 +130,72 @@
     return sign + String(Math.round(Math.abs(value))).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
   }
 
+  var DATE_TIME_FORMATTER = null;
+
+  /*
+   * Formats an ISO timestamp in the viewer's local timezone. Invalid or empty
+   * values are returned as-is so the UI never invents a date.
+   */
+  function formatDateTime(value) {
+    var text = String(value === null || value === undefined ? '' : value).trim();
+    if (!text) return '—';
+    var date = new Date(text);
+    if (isNaN(date.getTime())) return text;
+    try {
+      if (!DATE_TIME_FORMATTER && typeof Intl !== 'undefined' && Intl.DateTimeFormat) {
+        DATE_TIME_FORMATTER = new Intl.DateTimeFormat('en-US', {
+          month: 'short', day: 'numeric', year: 'numeric',
+          hour: 'numeric', minute: '2-digit', timeZoneName: 'short'
+        });
+      }
+      return DATE_TIME_FORMATTER ? DATE_TIME_FORMATTER.format(date) : date.toISOString();
+    } catch (err) {
+      return text;
+    }
+  }
+
+  function csvCell(value) {
+    var text = String(value === null || value === undefined ? '' : value);
+    return /[",\r\n]/.test(text) ? '"' + text.replace(/"/g, '""') + '"' : text;
+  }
+
+  /*
+   * Client-side export of the current synthetic payroll draft. It contains only
+   * visible demo rows and is explicitly labelled; it is never a transaction log.
+   */
+  function buildPayrollCsv(state, calc) {
+    var rows = [['employee', 'email', 'position', 'salary_kzt', 'amount_taz', 'quote_kzt_per_taz', 'testnet_address', 'status', 'source']];
+    (calc.active || []).forEach(function (emp, index) {
+      var amount = calc.plan && calc.plan.amounts ? calc.plan.amounts[index] : '';
+      rows.push([
+        emp.name || '', emp.email || '', emp.position || '', emp.salaryKzt,
+        amount || '', state.rate, emp.address || '', emp.status || 'active', 'SYNTHETIC DEMO'
+      ]);
+    });
+    return rows.map(function (row) { return row.map(csvCell).join(','); }).join('\r\n') + '\r\n';
+  }
+
+  function downloadTextFile(filename, text) {
+    try {
+      if (typeof document === 'undefined' || typeof Blob === 'undefined' ||
+        typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') return false;
+      var blob = new Blob([text], { type: 'text/csv;charset=utf-8' });
+      var url = URL.createObjectURL(blob);
+      var link = document.createElement('a');
+      link.href = url;
+      link.download = filename;
+      link.rel = 'noopener';
+      if (!document.body) return false;
+      document.body.appendChild(link);
+      link.click();
+      if (link.parentNode) link.parentNode.removeChild(link);
+      setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+      return true;
+    } catch (err) {
+      return false;
+    }
+  }
+
   function parseIntegerInput(raw) {
     if (typeof raw === 'number') return Number.isSafeInteger(raw) ? raw : NaN;
     if (typeof raw !== 'string') return NaN;
@@ -370,7 +436,8 @@
       check: '<path d="M4 12.5l5 5L20 6.5"/>',
       alert: '<path d="M12 4l9 16H3z"/><path d="M12 10v4"/><circle cx="12" cy="17" r=".6" fill="currentColor"/>',
       shield: '<path d="M12 3l7 3v5c0 4.6-2.8 8.2-7 10-4.2-1.8-7-5.4-7-10V6z"/><path d="M9 12l2.2 2.2L15.2 10"/>',
-      lock: '<rect x="5" y="10.5" width="14" height="10" rx="2.2"/><path d="M8 10.5V7.8a4 4 0 018 0v2.7"/>'
+      lock: '<rect x="5" y="10.5" width="14" height="10" rx="2.2"/><path d="M8 10.5V7.8a4 4 0 018 0v2.7"/>',
+      download: '<path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M4 19h16"/>'
     };
     return '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (paths[name] || '') + '</svg>';
   }
@@ -400,7 +467,8 @@
   }
 
   function alertBox(tone, html) {
-    return '<div class="alert alert--' + esc(tone) + '" role="' + (tone === 'danger' ? 'alert' : 'status') + '">' +
+    return '<div class="alert alert--' + esc(tone) + '" role="' + (tone === 'danger' ? 'alert' : 'status') +
+      '" aria-live="' + (tone === 'danger' ? 'assertive' : 'polite') + '" aria-atomic="true">' +
       '<span class="alert__icon">' + icon(tone === 'ok' ? 'check' : tone === 'info' ? 'shield' : 'alert') + '</span><div>' + html + '</div></div>';
   }
 
@@ -464,7 +532,7 @@
   function renderToast(state) {
     if (!state.toast) return '';
     var tone = state.toast.tone || 'info';
-    return '<div class="toast toast--' + esc(tone) + '" role="status" data-toast-id="' + esc(state.toast.id || 0) + '">' +
+    return '<div class="toast toast--' + esc(tone) + '" role="status" aria-live="polite" aria-atomic="true" data-toast-id="' + esc(state.toast.id || 0) + '">' +
       '<span class="toast__icon">' + icon(tone === 'ok' ? 'check' : tone === 'danger' ? 'alert' : 'shield') + '</span>' +
       '<span>' + esc(state.toast.message) + '</span>' +
       '<button type="button" class="toast__close" data-action="dismiss-toast" aria-label="Dismiss notification">' + icon('close') + '</button></div>';
@@ -692,10 +760,10 @@
         '<td><div class="cell-main">' + esc(emp.name) + '</div><div class="cell-sub">' + esc(emp.email || '') + '</div></td>' +
         '<td>' + esc(emp.position || '—') + '</td>' +
         '<td><input class="input input--table' + (errs.salaryKzt ? ' is-invalid' : '') + '" data-field="salary" data-id="' + esc(emp.id) + '" value="' + esc(String(emp.salaryKzt === null || emp.salaryKzt === undefined ? '' : emp.salaryKzt)) + '" inputmode="numeric" aria-label="Salary in KZT for ' + esc(emp.name) + '" data-focus-key="salary-' + esc(emp.id) + '">' +
-        (errs.salaryKzt ? '<div class="field-error">' + esc(errs.salaryKzt) + '</div>' : '') + '</td>' +
+        (errs.salaryKzt ? '<div class="field-error" role="alert">' + esc(errs.salaryKzt) + '</div>' : '') + '</td>' +
         '<td class="mono nowrap">' + esc(taz || '—') + '</td>' +
         '<td class="addr-cell"><input class="input input--table input--mono' + (errs.address ? ' is-invalid' : '') + '" data-field="address" data-id="' + esc(emp.id) + '" value="' + esc(emp.address || '') + '" spellcheck="false" autocomplete="off" aria-label="Testnet unified address for ' + esc(emp.name) + '" data-focus-key="address-' + esc(emp.id) + '">' +
-        (errs.address ? '<div class="field-error">' + esc(errs.address) + '</div>' : '') +
+        (errs.address ? '<div class="field-error" role="alert">' + esc(errs.address) + '</div>' : '') +
         (warns.synthetic ? '<div class="field-note field-note--warn">' + esc(warns.synthetic) + '</div>' : '') + '</td>' +
         '<td>' + rowStatusBadge(emp, calc) + '</td>' +
         '<td class="nowrap"><button type="button" class="btn btn--ghost btn--xs" data-action="edit-employee" data-id="' + esc(emp.id) + '">Edit</button> ' +
@@ -708,7 +776,7 @@
       '</tr></thead><tbody>' + (rowsHtml || '<tr><td colspan="8">' + emptyState('No employees yet', 'Add an employee to start building a payroll.', 'employees') + '</td></tr>') + '</tbody></table></div>';
 
     var savedNote = state.draftSavedAt
-      ? '<span class="muted">Last saved locally: ' + esc(String(state.draftSavedAt).replace('T', ' ').slice(0, 19)) + ' UTC</span>'
+      ? '<span class="muted">Last saved locally: ' + esc(formatDateTime(state.draftSavedAt)) + '</span>'
       : '<span class="muted">No local draft saved.</span>';
 
     return '<div class="page">' +
@@ -754,7 +822,7 @@
       '</section>' +
 
       '<section class="card draft-card">' +
-      '<div class="card__head"><div><h2 class="card__title">Local draft</h2><p class="card__sub">Opt-in only. Saves the synthetic payroll table in this browser — no wallet keys, seeds or secrets.</p></div></div>' +
+      '<div class="card__head"><div><h2 class="card__title">Local draft</h2><p class="card__sub">Opt-in only. Saves the selected demo employees in this browser - no salary edits, wallet keys, seeds or secrets.</p></div></div>' +
       '<label class="check-row"><input type="checkbox" class="checkbox" data-action="toggle-optin"' + (state.draftsOptIn ? ' checked' : '') + ' data-focus-key="optin">' +
       '<span>Save demo employee selection on this device</span></label>' +
       '<div class="draft-card__actions">' +
@@ -767,7 +835,7 @@
       '<div class="sticky-actions">' +
       '<div class="sticky-actions__summary"><span class="muted">Total</span><strong class="mono">' + esc(calc.tazTotal ? calc.tazTotal + ' TAZ' : '—') + '</strong><span class="muted">' + esc(formatKzt(calc.totalKzt)) + '</span></div>' +
       '<div class="sticky-actions__buttons"><button type="button" class="btn btn--ghost" data-action="save-draft"' + (state.draftsOptIn ? '' : ' disabled') + '>Save Selection</button>' +
-      '<button type="button" class="btn btn--primary" data-action="open-review"' + (calc.canPlan ? '' : ' disabled') + '>Review &amp; Pay All</button></div>' +
+      '<button type="button" class="btn btn--primary" data-action="open-review"' + (calc.canPlan ? '' : ' disabled') + ' data-focus-key="open-review-sticky">Review &amp; Pay All</button></div>' +
       '</div>' +
       '</div>';
   }
@@ -783,7 +851,7 @@
   }
 
   function fieldError(errors, key) {
-    return errors && errors[key] ? '<div class="field-error">' + esc(errors[key]) + '</div>' : '';
+    return errors && errors[key] ? '<div class="field-error" role="alert">' + esc(errors[key]) + '</div>' : '';
   }
 
   function renderEmployeeModal(state) {
@@ -1007,13 +1075,19 @@
       '</div>' +
       '<div class="table-wrap"><table class="data-table"><thead><tr><th>Transaction</th><th>Type</th><th>Amount</th><th>Date</th><th>Status</th><th>Privacy</th><th>Details</th></tr></thead>' +
       '<tbody><tr><td colspan="7">' + body + '</td></tr></tbody></table></div>' +
+      '</section>' +
+      '<section class="card">' +
+      '<div class="card__head"><div><h2 class="card__title">Demo CSV export</h2>' +
+      '<p class="card__sub">Demo · Synthetic only. No verified transactions exist yet, so this exports the current synthetic payroll draft — not a transaction history.</p></div></div>' +
+      '<p class="muted">Inspect the exact KZT/TAZ rows in a spreadsheet. The file contains only demo employees and never wallet keys, seeds or real payments.</p>' +
+      '<button type="button" class="btn btn--ghost" data-action="export-payroll-csv">' + icon('download') + 'Export synthetic payroll (CSV)</button>' +
       '</section></div>';
   }
 
   /* ---------- Business: Settings ---------- */
 
   function renderBusinessSettings(state) {
-    var savedNote = state.draftSavedAt ? 'Saved locally at ' + String(state.draftSavedAt).replace('T', ' ').slice(0, 19) + ' UTC.' : 'No draft saved on this device.';
+    var savedNote = state.draftSavedAt ? 'Saved locally at ' + formatDateTime(state.draftSavedAt) + '.' : 'No draft saved on this device.';
     return '<div class="page">' +
       '<div class="page-head"><div><div class="eyebrow">' + badge('Business desk', 'neutral') + '</div><h1>Settings</h1>' +
       '<p class="muted">Local demo preferences and privacy controls.</p></div></div>' +
@@ -1078,7 +1152,7 @@
       '<div class="summary-grid">' +
       '<div class="summary-cell"><span class="detail-label">Amount due</span><strong class="mono">' + esc(order.expected_zats ? reviewUi.zatsToTaz(order.expected_zats) + ' TAZ' : '—') + '</strong><small class="muted">' + esc(order.expected_zats ? formatInt(order.expected_zats) + ' zats · demo price from local service' : 'Provided by the local service') + '</small></div>' +
       '<div class="summary-cell"><span class="detail-label">Network</span><strong>' + badge('Zcash Testnet', 'lime', true) + '</strong><small class="muted">Mainnet is never used by this demo.</small></div>' +
-      '<div class="summary-cell"><span class="detail-label">Payment mode</span><strong>' + esc(order.payment_mode === 'manual' ? 'Manual verification' : order.payment_mode) + '</strong><small class="muted">Expires: ' + esc(order.expires_at || '—') + '</small></div>' +
+      '<div class="summary-cell"><span class="detail-label">Payment mode</span><strong>' + esc(order.payment_mode === 'manual' ? 'Manual verification' : order.payment_mode) + '</strong><small class="muted">Expires: ' + esc(formatDateTime(order.expires_at)) + '</small></div>' +
       '<div class="summary-cell"><span class="detail-label">Verification</span><strong>' + esc(reviewUi.verificationLabel(order.verification)) + '</strong><small class="muted">No paid state is accepted from the browser.</small></div>' +
       '</div>' +
       paymentLinks +
@@ -1611,6 +1685,20 @@
         if (!order || !order.payment_uri) return Promise.resolve(false);
         return withCopy(order.payment_uri, 'Payment URI copied.', 'Clipboard unavailable.');
       },
+      exportPayrollCsv: function () {
+        var calc = computePayroll(state);
+        if (!calc.canPlan) {
+          notify('danger', calc.errors[0] || 'Fix payroll validation before exporting the demo CSV.');
+          emit();
+          return false;
+        }
+        var ok = downloadTextFile('hushroll-demo-payroll.csv', buildPayrollCsv(state, calc));
+        notify(ok ? 'ok' : 'danger', ok
+          ? 'Synthetic payroll CSV exported (demo only).'
+          : 'CSV download is not available in this browser.');
+        emit();
+        return ok;
+      },
 
       /* Local drafts (#11) */
       toggleOptIn: function (checked) {
@@ -1810,10 +1898,13 @@
 
     var lastToastId = null;
     var toastTimer = null;
+    var lastModal = null;
+    var modalReturnKey = null;
 
     function render() {
       if (!root) return;
       var state = controller.getState();
+      var hadModal = !!lastModal;
       var active = doc ? doc.activeElement : null;
       var focusKey = active && active.getAttribute ? active.getAttribute('data-focus-key') : null;
       var selStart = null;
@@ -1833,6 +1924,27 @@
           }
         }
       }
+      if (state.modal && !hadModal) {
+        if (focusKey && focusKey.indexOf('modal-') !== 0) modalReturnKey = focusKey;
+        var openedModal = typeof root.querySelector === 'function' ? root.querySelector('.modal') : null;
+        if (openedModal && typeof openedModal.querySelector === 'function') {
+          var firstField = openedModal.querySelector('.modal__body input:not([type="checkbox"]):not([type="radio"]), .modal__body select, .modal__body textarea');
+          var closeButton = openedModal.querySelector('[data-focus-key="modal-close"]');
+          var firstButton = openedModal.querySelector('.modal__body button');
+          var modalTarget = firstField || closeButton || firstButton;
+          if (modalTarget && typeof modalTarget.focus === 'function') {
+            try { modalTarget.focus({ preventScroll: true }); } catch (err) { try { modalTarget.focus(); } catch (e2) { /* ignore */ } }
+          }
+        }
+      } else if (!state.modal && hadModal) {
+        var returnEl = modalReturnKey && typeof root.querySelector === 'function'
+          ? root.querySelector('[data-focus-key="' + modalReturnKey + '"]') : null;
+        if (returnEl && typeof returnEl.focus === 'function') {
+          try { returnEl.focus({ preventScroll: true }); } catch (err) { try { returnEl.focus(); } catch (e2) { /* ignore */ } }
+        }
+        modalReturnKey = null;
+      }
+      lastModal = state.modal;
       if (state.toast && state.toast.id !== lastToastId) {
         lastToastId = state.toast.id;
         if (toastTimer) clearTimeout(toastTimer);
@@ -1899,6 +2011,7 @@
           case 'set-emp-filter': controller.setEmpFilter(el.getAttribute('data-filter')); break;
           case 'copy-address': controller.copyAddress(el.getAttribute('data-id')); break;
           case 'copy-payment-uri': controller.copyPaymentUri(); break;
+          case 'export-payroll-csv': controller.exportPayrollCsv(); break;
           case 'create-order': controller.createOrder(); break;
           case 'refresh-order': controller.refreshOrder(); break;
           case 'generate-report': controller.generateReport(); break;
@@ -1957,7 +2070,36 @@
 
     if (doc && doc.addEventListener) {
       doc.addEventListener('keydown', function (e) {
-        if (e.key === 'Escape' && controller.getState().modal) controller.closeModal();
+        var state = controller.getState();
+        if (!state.modal) return;
+        if (e.key === 'Escape') {
+          if (e.preventDefault) e.preventDefault();
+          controller.closeModal();
+          return;
+        }
+        if (e.key !== 'Tab' || !root || typeof root.querySelector !== 'function') return;
+        var modal = root.querySelector('.modal');
+        if (!modal || typeof modal.querySelectorAll !== 'function') return;
+        var nodes = modal.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])');
+        var focusables = [];
+        for (var i = 0; i < nodes.length; i++) {
+          var node = nodes[i];
+          if (node && node.type !== 'hidden') focusables.push(node);
+        }
+        if (!focusables.length) return;
+        var first = focusables[0];
+        var last = focusables[focusables.length - 1];
+        var current = doc.activeElement;
+        var inside = focusables.indexOf(current) !== -1;
+        if (e.shiftKey) {
+          if (!inside || current === first) {
+            if (e.preventDefault) e.preventDefault();
+            if (typeof last.focus === 'function') last.focus();
+          }
+        } else if (!inside || current === last) {
+          if (e.preventDefault) e.preventDefault();
+          if (typeof first.focus === 'function') first.focus();
+        }
       });
     }
     if (win && typeof win.addEventListener === 'function') {
@@ -1994,6 +2136,9 @@
     routeInfo: routeInfo,
     esc: esc,
     formatKzt: formatKzt,
+    formatInt: formatInt,
+    formatDateTime: formatDateTime,
+    buildPayrollCsv: buildPayrollCsv,
     parseIntegerInput: parseIntegerInput,
     isValidTestnetAddress: isValidTestnetAddress,
     isSyntheticAddress: isSyntheticAddress,
