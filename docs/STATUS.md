@@ -15,8 +15,9 @@
 | Actual batch transfer | live-verified | Verified 2026-12-20 01:40 UTC+5 on Zcash Testnet with FastZ and zec.rocks. Both nodes found the same transaction in block 4763528 with 52 confirmations and Ironwood actions. The owner reported two incoming receipts of 0.00100000 and 0.00200000 TAZ in separate Zingo PC 3.1.1 build 210 wallets and supplied matching transaction identifiers |
 | Testnet server mode | live-verified | The team reported that the confirmed payout ran with Custom server selection. An earlier indexer rejected the NU8 consensus branch. The demo runbook specifies Custom and records the Testnet endpoints checked |
 | CipherPay Testnet | blocked | Public documentation opened; credentials and an actual invoice/receipt check are pending |
+| Integrated paid-review backend | offline-tested | Local API tests verify that missing configuration or a failed catalog check issues no invoice. A separate offline test exercises operator verification, one paid-call reservation, and repeated result reads with a fake provider |
 | Separate real report payment | blocked | Dedicated service wallet/order and confirmed receipt pending |
-| Overpay live inference | blocked | Official inference docs confirm the order flow. Developer credits/token and an approved paid call are pending |
+| Overpay live inference | blocked | On December 20, 2026, the public catalog responded HTTP 200 and listed the metered model `openai/gpt-5-mini`. Developer credits/token and an approved paid call are pending |
 | Release and submission | blocked | Clean clone, CI evidence, live demo and judge access pending |
 
 The Testnet payroll batch is confirmed. Receipt amounts are based on the two recipient wallet views reported by the owner. The separate report payment and paid provider call are still pending.

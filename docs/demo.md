@@ -106,6 +106,16 @@ Both local servers support direct navigation to `/business/payroll` and the othe
 - **2:35–2:50 — Privacy & limits.** Sidebar → Personal Dashboard (no fabricated balances),
   settings/local draft opt-in, Testnet + synthetic-data disclaimer.
 
+## Finance demo with the verified batch
+
+Use this path if the separate Overpay run is still pending. Keep the video within three minutes.
+
+1. Show the exact KZT-to-TAZ fixture, then demonstrate a duplicate address error and fix it.
+2. Show wallet handoff with fictional fixture data and the warning for placeholder addresses. Keep the raw ZIP-321 request out of the recording.
+3. Switch to the two existing recipient histories in Zingo PC. Identify them as receipts from the verified Testnet run. Show the received amounts of 0.001 and 0.002 TAZ and that both histories refer to the same transaction. Hide seed phrases, keys, unrelated wallet activity, full addresses, and the full transaction ID.
+4. Return to Hushroll and explain that **Check receipts** compares values entered from those histories. If demonstrating the comparison, use the same two recipients and the reviewed amounts from that verified run. Show only the result after entering the receipt details off-camera.
+5. Close with the privacy boundary. The browser prepares the request, Zingo PC signs, and the employer checks the recipient receipts.
+
 ## Test coverage (`node smoke.cjs`)
 
 - `plan` rounding (BigInt, ties upward), batch/singles ZIP-321 format, input rejection.

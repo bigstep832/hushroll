@@ -329,6 +329,8 @@ test('intelligence page: exact two-field consent preview and disabled button bef
   assert.ok(html.includes('Not available'), 'fee is not hardcoded when backend has not answered');
   const consented = ui.createInitialState({ route: '/business/intelligence' });
   consented.ai.consent = true;
+  assert.ok(ui.renderApp(consented).includes('data-action="create-order" disabled'), 'consent cannot enable an unconfigured checkout');
+  consented.ai.config = review.normalizeConfig({ network: 'testnet', payment_mode: 'manual', inference_configured: true, payments_configured: true });
   assert.ok(ui.renderApp(consented).includes('data-action="create-order" data-focus-key="create-order"'));
 });
 
@@ -509,7 +511,7 @@ test('AI flow: order -> refresh confirmed -> generate once -> free result retrie
   let generateCalls = 0;
   const orderBase = { id: 'order_abcdef123456', state: 'awaiting_payment', network: 'testnet', expected_zats: 100000, payment_mode: 'manual', payment_uri: null, checkout_url: 'http://insecure.example.test/x', verification: null, expires_at: '2026-12-20T00:00:00Z', message: 'Invoice created', result_available: false };
   const fetcher = makeFetcher({
-    'GET /api/config': jsonResponse(200, { network: 'testnet', payment_mode: 'manual', report_fee_zats: 100000, inference_configured: true, payments_configured: false }),
+    'GET /api/config': jsonResponse(200, { network: 'testnet', payment_mode: 'manual', report_fee_zats: 100000, inference_configured: true, payments_configured: true }),
     'POST /api/review/orders': (n, body) => { state.created = body; return jsonResponse(200, orderBase); },
     'POST /api/review/orders/order_abcdef123456/refresh': () => jsonResponse(200, Object.assign({}, orderBase, { state: 'payment_confirmed', verification: 'operator_verified', message: 'Verified by operator' })),
     'POST /api/review/orders/order_abcdef123456/generate': () => { generateCalls += 1; return jsonResponse(200, Object.assign({}, orderBase, { state: 'completed', verification: 'operator_verified', result_available: true })); },
@@ -536,6 +538,8 @@ test('AI flow: order -> refresh confirmed -> generate once -> free result retrie
   assert.equal(JSON.stringify(state.created).includes('Alex'), false, 'no payroll rows or names sent');
   let st = c.getState();
   assert.equal(st.ai.order.state, 'awaiting_payment');
+  await c.createOrder();
+  assert.equal(fetcher.calls.filter((x) => x.method === 'POST' && x.url === '/api/review/orders').length, 1);
   assert.equal(st.ai.order.checkout_url, null, 'insecure checkout URL dropped');
   page = ui.renderApp(st);
   assert.ok(page.includes('Awaiting payment'));

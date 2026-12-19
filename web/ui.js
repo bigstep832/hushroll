@@ -1080,6 +1080,14 @@
 
   /* ---------- Business: AI Intelligence ---------- */
 
+  function reviewCheckoutReady(config) {
+    return config && config.available && config.payments_configured && config.inference_configured;
+  }
+
+  function reviewOrderInProgress(order) {
+    return order && ['completed', 'expired', 'failed'].indexOf(order.state) === -1;
+  }
+
   function feeTextFromZats(zats) {
     var taz = reviewUi.zatsToTaz(zats);
     return taz ? taz + ' TAZ (' + formatInt(zats) + ' zats)' : '—';
@@ -1179,7 +1187,8 @@
       : '<strong>Not available</strong><span class="muted"> · the fee is provided by the backend, never hardcoded in the UI</span>';
 
     var buttonLabel = ai.busy === 'create' ? 'Creating invoice…' : 'Unlock Report with ZEC';
-    var createDisabled = !eligible || ai.consent !== true || !!ai.busy;
+    var createDisabled = !eligible || ai.consent !== true || !!ai.busy ||
+      !reviewCheckoutReady(cfg) || reviewOrderInProgress(ai.order);
 
     return '<div class="page">' +
       '<div class="page-head"><div>' +
@@ -1216,6 +1225,7 @@
       (ai.error ? alertBox('danger', esc(ai.error)) : '') +
       '<div class="ai-actions">' +
       '<button type="button" class="btn btn--primary" data-action="create-order"' + (createDisabled ? ' disabled' : '') + ' data-focus-key="create-order">' + icon('intelligence') + esc(buttonLabel) + '</button>' +
+      (cfg && cfg.available && !reviewCheckoutReady(cfg) ? '<p class="muted">Invoices are unavailable until the Testnet service wallet and Overpay are configured.</p>' : '') +
       '<span class="hint">The report is paid with a separate Testnet payment — never with the payroll payout transaction.</span>' +
       '</div>' +
       (ai.configRequested ? '<div class="config-refresh"><button type="button" class="link-btn" data-action="refresh-config">' + (ai.configLoading ? 'Checking…' : 'Refresh capabilities') + '</button></div>' : '') +
@@ -1745,7 +1755,7 @@
         });
       },
       createOrder: function () {
-        if (state.ai.busy) return Promise.resolve(null);
+        if (state.ai.busy || reviewOrderInProgress(state.ai.order)) return Promise.resolve(null);
         var calc = computePayroll(state);
         if (!calc.summaryInfo.eligible) {
           state.ai.error = calc.summaryInfo.reason;
@@ -1754,6 +1764,11 @@
         }
         if (state.ai.consent !== true) {
           state.ai.error = 'Consent is required before sending the two summary fields.';
+          emit();
+          return Promise.resolve(null);
+        }
+        if (!reviewCheckoutReady(state.ai.config)) {
+          state.ai.error = 'Review service not configured for Testnet payments and Overpay inference.';
           emit();
           return Promise.resolve(null);
         }
