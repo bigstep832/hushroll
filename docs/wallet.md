@@ -1,0 +1,25 @@
+# Zcash Testnet payroll handoff
+
+The payroll desk prepares ZIP-321 text locally. A batch uses the unindexed `address` and `amount` pair for the first recipient and numbered pairs for the rest. Each fallback uses the single-recipient form. `plan` returns eight-decimal TAZ strings and decimal zat strings. It rounds each payment to the nearest zat, with ties upward, then sums the rounded payments. Wallet fees are separate. See [ZIP-321](https://zips.z.cash/zip-0321).
+
+## Browser review
+
+The wallet module exposes `plan.prepareReview(rows, rate)` for the employer desk. It captures the quote, recipient order, addresses and reviewed amounts. It provides exact pre-fee totals as `total_taz` and `total_zats`. Keep the returned object in memory and clear it when an input changes.
+
+Use `review.batchRequest(currentRows, currentRate)` when copying the reviewed batch. For the fallback, first ask the employer to check the wallet history and verify the batch was never broadcast. After explicit confirmation, use `review.fallbackRequest(currentRows, currentRate, index, true)` for one recipient at a time. Both methods reject changed inputs. If the batch status is unknown, stop and reconcile before continuing.
+
+The integrated employer desk uses the snapshot methods when copying requests and clears the fallback list when confirmation is withdrawn.
+
+## Verify with Zingo PC
+
+1. Install the signed Windows release of [Zingo PC](https://github.com/zingolabs/zingo-pc/releases) or open an existing installation. Record its actual version. Create or open Testnet wallets for an employer and two distinct recipients, and wait for sync. Keep all seeds and keys in the wallets. If funding is needed, the employer can approve a [Testnet faucet](https://fauzec.com/) request for their own wallet.
+2. Use two synthetic rows, for example 300 and 600 KZT at a demo quote of 300,000 KZT/TAZ. Import each recipient's wallet-generated `utest1` address locally. The values should be 0.00100000 and 0.00200000 TAZ, for 300,000 zats before fees. Recreate the draft after editing the quote, amount or address.
+3. Open the funded Testnet wallet and use **Wallet → Pay URI** (`Ctrl+Shift+P` on Windows). Paste the batch locally. Compare every destination and amount, and check the shielded route, fee and available funds before the owner approves signing and sending. Zingo PC documents multi-recipient ZIP-321 support; the installed build still needs this import and send check. See [Zingo PC documentation](https://github.com/zingolabs/zingo-pc).
+4. Wait for confirmation and open each recipient wallet independently. Compare the received amount with its row and verify both receipts refer to the same confirmed transaction before claiming a successful batch.
+5. If import is rejected, verify the request never reached broadcast before preparing separate transfers. If the outcome is uncertain, check the employer's transaction history and both recipients before taking any further payment action.
+
+Record timestamp, Testnet, installed wallet version, recipient count, fee and result in [STATUS.md](STATUS.md). Keep addresses, ZIP-321 text, screenshots with private details, seeds and viewing keys out of the repository and recordings.
+
+## Current evidence
+
+Offline tests cover amounts, indexed request fields, the single payment fallback format, rounding, limits, immutable snapshots, edits after review and rejection of fallback without explicit confirmation. Tests use synthetic format strings. Wallet decoding, route review, signing, broadcast and recipient confirmation are pending.

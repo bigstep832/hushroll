@@ -85,29 +85,16 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  // Static assets under /web/... are also accepted for convenience.
-  const relative = pathname.replace(/^\/web(?=\/)/, '') || '/';
-  let candidate = path.normalize(path.join(WEB_ROOT, relative));
-  if (!candidate.startsWith(WEB_ROOT)) {
-    res.writeHead(403); res.end('Forbidden'); return;
+  const publicFile = /^\/(index\.html|styles\.css|pay\.js|review-ui\.js|ui\.js)$/.exec(pathname);
+  if (publicFile) {
+    sendFile(res, path.join(WEB_ROOT, publicFile[1]));
+    return;
   }
-
-  fs.stat(candidate, (err, stat) => {
-    if (!err && stat.isFile()) { sendFile(res, candidate); return; }
-
-    // Known static files requested from the root (styles.css, pay.js, ...).
-    if (path.extname(pathname)) {
-      const direct = path.normalize(path.join(WEB_ROOT, path.basename(pathname)));
-      fs.stat(direct, (e2, s2) => {
-        if (!e2 && s2.isFile()) sendFile(res, direct);
-        else { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('Not found'); }
-      });
-      return;
-    }
-
-    // SPA fallback: any non-file route renders the app shell.
+  if (/^\/(?:onboarding|(?:business|personal)(?:\/[a-z-]+)?)?\/?$/.test(pathname)) {
     sendFile(res, path.join(WEB_ROOT, 'index.html'));
-  });
+    return;
+  }
+  res.writeHead(404); res.end('Not found');
 });
 
 server.listen(PORT, HOST, () => {

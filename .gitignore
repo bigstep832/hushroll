@@ -1,0 +1,18 @@
+.env*
+*.db*
+__pycache__/
+.venv/
+summary.json
+*.log
+private/
+
+# Keep only the blank configuration example.
+!.env.example
+node_modules/
+.pytest_cache/
+.coverage
+wallets/
+*.pem
+*.key
+*.sqlite*
+*.zip
