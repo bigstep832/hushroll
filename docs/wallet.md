@@ -10,6 +10,14 @@ Use `review.batchRequest(currentRows, currentRate)` when copying the reviewed ba
 
 The integrated employer desk uses the snapshot methods when copying requests and clears the fallback list when confirmation is withdrawn.
 
+## Testnet server for the demo
+
+Set **Settings → Wallet → Server → Custom** for the employer and both recipient wallets. Use `https://testnet.fastz.cash:443` for the demonstrated setup. `https://testnet.zec.rocks:443` also returned the confirmed batch in a read-only NU8 chain check. Verify the network is Testnet, the wallet is synced, and the active server is the one you selected.
+
+The team used Custom mode for the successful live run. An earlier server rejected our NU8 transaction with `invalid consensus branch id`. Auto-selected servers have no successful send evidence in this run. If a send fails, inspect History for pending or confirmed transactions before changing servers or retrying.
+
+[Published NU8 Testnet endpoints](https://zakura.com/bonsai-testnet/#endpoints)
+
 ## Verify with Zingo PC
 
 1. Install the signed Windows release of [Zingo PC](https://github.com/zingolabs/zingo-pc/releases) or open an existing installation. Record its actual version. Create or open Testnet wallets for an employer and two distinct recipients, and wait for sync. Keep all seeds and keys in the wallets. If funding is needed, the employer can approve a [Testnet faucet](https://fauzec.com/) request for their own wallet.
