@@ -6,7 +6,8 @@
 | Browser UI | offline-tested | Visible Windows Chrome loaded the local payroll desk. The review dialog showed 3.50000000 TAZ for the synthetic fixture and flagged placeholder addresses |
 | GitHub | implemented | Private repository, contributor instructions and separate desk/integration branches. The integration commit preserves the desk branch as its base on GitHub |
 | Foundation / FastAPI | offline-tested | Four API tests passed. Uvicorn served the payroll deep link and Testnet health on 127.0.0.1:8000. A valid consented order returned 503 not_configured with both paid capabilities disabled |
-| Zcash wallet | implemented | Zingo PC Windows x64 3.1.1 (build 210) started on December 19, 2026 after release digest and Authenticode checks. The Testnet wallet and recipient setup remains pending |
+| Zcash wallet | implemented | Zingo PC Windows x64 3.1.1 (build 210) started on December 19, 2026 after release digest and Authenticode checks |
+| Zingo PC batch import | implemented | Owner report logged December 19, 2026 at 23:01 UTC+5. Testnet preview showed two recipients at 0.00100000 and 0.00200000 TAZ, 0.00300000 TAZ total before fees, and a shielded route indicated by the wallet. The employer balance was 0 TAZ at preview |
 | ZIP-321 payroll draft | offline-tested | Exact indexed batch, single-recipient requests, total zats and validation passed `node test.cjs`. See [wallet handoff](wallet.md) |
 | Wallet review snapshot | offline-tested | The employer desk uses `plan.prepareReview` to freeze values and validates the snapshot before copying a batch or fallback. Zingo PC checks are pending |
 | Integrated desk preview | offline-tested | 28 mock-DOM and client checks passed. Node preview HTTP passed for the payroll deep link, all four assets, disabled API and rejection of private file paths |
@@ -16,4 +17,4 @@
 | Overpay live inference | blocked | Official inference docs confirm the order flow. Developer credits/token and an approved paid call are pending |
 | Release and submission | blocked | Clean clone, CI evidence, live demo and judge access pending |
 
-No real Testnet transfers or paid provider calls have been performed during kickoff.
+The reported batch was prepared for review. Signing, broadcast, recipient receipts and paid provider calls have not been verified.
