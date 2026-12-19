@@ -12,10 +12,10 @@
 | Wallet review snapshot | offline-tested | The employer desk uses `plan.prepareReview` to freeze values and validates the snapshot before copying a batch or fallback. Zingo PC checks are pending |
 | Integrated desk preview | offline-tested | 28 mock-DOM and client checks passed. Node preview HTTP passed for the payroll deep link, all four assets, disabled API and rejection of private file paths |
 | Employer faucet funding | blocked | Fauzec reported 1.00000000 TAZ confirmed at block 4755409. Independent compact-block reads from FastZ and zec.rocks Testnet NU8 did not contain the faucet transaction, and the synced wallet was reported to have no incoming history. Current-chain funding remains unverified |
-| Actual batch transfer | blocked | Check spendable balance, current shielded route and quote the wallet fee, then obtain owner approval and verify both receipts |
+| Actual batch transfer | live-verified | Verified 2026-12-20 01:40 UTC+5 on Zcash Testnet with FastZ and zec.rocks. Both nodes found the same transaction in block 4763528 with 52 confirmations and Ironwood actions. The owner reported two incoming receipts of 0.00100000 and 0.00200000 TAZ in separate Zingo PC 3.1.1 build 210 wallets and supplied matching transaction identifiers |
 | CipherPay Testnet | blocked | Public documentation opened; credentials and an actual invoice/receipt check are pending |
 | Separate real report payment | blocked | Dedicated service wallet/order and confirmed receipt pending |
 | Overpay live inference | blocked | Official inference docs confirm the order flow. Developer credits/token and an approved paid call are pending |
 | Release and submission | blocked | Clean clone, CI evidence, live demo and judge access pending |
 
-The reported batch was prepared for review. Signing, broadcast, recipient receipts and paid provider calls have not been verified.
+The Testnet payroll batch is confirmed. Receipt amounts are based on the two recipient wallet views reported by the owner. The separate report payment and paid provider call are still pending.
