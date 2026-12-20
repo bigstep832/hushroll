@@ -36,11 +36,15 @@ For a live run, first check the public Overpay listing and its
 authorization bounds. The starter uses listing
 `7d695e95-6c9c-5a26-a685-57fec7f8bfad` and Overpay's Python SDK docs use
 `openai/gpt-5-mini` as an example. Confirm both in the live catalog.
-Set `OVERPAY_LISTING_ID`, `OVERPAY_MODEL` and the explicitly approved maximum
-`OVERPAY_AUTHORIZATION_CENTS` in whole US cents. Check the public catalog before
-accepting payment:
+Set `OVERPAY_LISTING_ID`, `OVERPAY_MODEL` and `OVERPAY_AUTHORIZATION_CENTS`
+in whole US cents. The example below uses the catalog-tested 25-cent ceiling.
+Before enabling paid generation, confirm the ceiling with the account owner.
+Check the public catalog before accepting payment:
 
 ```sh
+export OVERPAY_LISTING_ID=7d695e95-6c9c-5a26-a685-57fec7f8bfad
+export OVERPAY_MODEL=openai/gpt-5-mini
+export OVERPAY_AUTHORIZATION_CENTS=25
 .venv/bin/python -m service.operator preflight
 ```
 
@@ -120,7 +124,9 @@ node smoke.cjs
   Python SDK documentation was reviewed. A paid order and an observed charge
   are pending.
 - **Separate service payment** — pending an actual confirmed receipt in the
-  operator's Testnet wallet.
+  operator's Testnet wallet. The macOS checkout has an empty review ledger
+  and no configured invoice address pool. Add a fresh Unified Address from
+  the dedicated Testnet wallet before creating the first live invoice.
 
 References: [Overpay Orders](https://overpay.com/docs/reference/orders),
 [Overpay Objects](https://overpay.com/docs/reference/objects),
