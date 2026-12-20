@@ -81,6 +81,8 @@ class Overpay:
     def _request(self, path, *, payload=None, idempotency_key=None, authenticated=True):
         headers = {"Accept": "application/json"}
         if authenticated:
+            if not self.token:
+                raise ProviderError("Overpay authentication is not configured.")
             headers["Authorization"] = f"Bearer {self.token}"
         body = None
         if payload is not None:
@@ -157,14 +159,14 @@ class Overpay:
         return provider_id(order)
 
 
-def configured_overpay():
-    token = os.environ.get("OVERPAY_TOKEN", "").strip()
+def configured_overpay(*, catalog_only=False):
+    token = "" if catalog_only else os.environ.get("OVERPAY_TOKEN", "").strip()
     model = os.environ.get("OVERPAY_MODEL", "").strip()
     listing_id = os.environ.get("OVERPAY_LISTING_ID", "").strip()
     try:
         cap_cents = int(os.environ.get("OVERPAY_AUTHORIZATION_CENTS", ""))
     except ValueError:
         return None
-    if token and model and ORDER_ID.fullmatch(listing_id) and cap_cents > 0:
+    if (token or catalog_only) and model and ORDER_ID.fullmatch(listing_id) and cap_cents > 0:
         return Overpay(token, listing_id, model, cap_cents)
     return None

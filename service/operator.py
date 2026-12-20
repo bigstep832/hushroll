@@ -4,6 +4,7 @@ import argparse
 import csv
 import sys
 
+from .overpay_review import ProviderError, configured_overpay
 from .review_store import ReviewError, configured_store
 
 
@@ -21,7 +22,19 @@ def main():
     confirm.add_argument("--attest-confirmed", required=True, action="store_true",
                          help="Attest that the separate incoming Testnet payment is confirmed in your wallet.")
     commands.add_parser("export", help="Write local aggregate reconciliation totals as CSV.")
+    commands.add_parser("preflight", help="Check public Overpay listing, model and authorization ceiling.")
     args = parser.parse_args()
+    if args.command == "preflight":
+        provider = configured_overpay(catalog_only=True)
+        if provider is None:
+            parser.exit(1, "Set OVERPAY_LISTING_ID, OVERPAY_MODEL and OVERPAY_AUTHORIZATION_CENTS.\n")
+        try:
+            provider.preflight()
+        except ProviderError as exc:
+            parser.exit(1, f"{exc}\n")
+        print("Overpay catalog verified:", provider.listing_id, provider.model, f"cap {provider.cap_cents} cents")
+        return
+
     try:
         store = configured_store()
         if args.command == "invoice":

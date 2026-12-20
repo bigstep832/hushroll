@@ -38,8 +38,15 @@ authorization bounds. The starter uses listing
 `7d695e95-6c9c-5a26-a685-57fec7f8bfad` and Overpay's Python SDK docs use
 `openai/gpt-5-mini` as an example. Confirm both in the live catalog.
 Set `OVERPAY_LISTING_ID`, `OVERPAY_MODEL` and the explicitly approved maximum
-`OVERPAY_AUTHORIZATION_CENTS` in whole US cents. When ready, load the developer
-token from the local secret file into the server environment:
+`OVERPAY_AUTHORIZATION_CENTS` in whole US cents. Check the public catalog before
+accepting payment:
+
+```sh
+.venv/bin/python -m service.operator preflight
+```
+
+This command runs a public catalog GET without an Overpay token. When ready,
+load the developer token from the local secret file into the server environment:
 
 ```sh
 OVERPAY_TOKEN="$(cat "$HOME/.config/hushroll/overpay.key")" \

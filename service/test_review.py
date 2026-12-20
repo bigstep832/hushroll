@@ -1,6 +1,7 @@
 """OFFLINE tests. Addresses and receipts are synthetic. Overpay never receives a request."""
 
 import json
+import os
 import sqlite3
 import tempfile
 import unittest
@@ -10,7 +11,7 @@ from pathlib import Path
 from threading import Event
 from unittest.mock import patch
 
-from service.overpay_review import Overpay, ProviderError, interpret_order
+from service.overpay_review import Overpay, ProviderError, configured_overpay, interpret_order
 from service.review_flow import generate_report, refresh_report
 from service.review_store import FEE_ZATS, ORDER_LIFETIME, POST_GRACE, ReviewError, ReviewStore, public_order
 
@@ -159,6 +160,18 @@ class ReviewFlowTests(unittest.TestCase):
 
 
 class OverpayTests(unittest.TestCase):
+    def test_catalog_check_does_not_need_or_load_a_token(self):
+        settings = {"OVERPAY_LISTING_ID": "test-listing", "OVERPAY_MODEL": "example-model",
+                    "OVERPAY_AUTHORIZATION_CENTS": "2"}
+        with patch.dict(os.environ, settings, clear=True):
+            self.assertIsNone(configured_overpay())
+            self.assertEqual(configured_overpay(catalog_only=True).cap_cents, 2)
+        with patch.dict(os.environ, {**settings, "OVERPAY_TOKEN": "test-token"}, clear=True):
+            catalog = configured_overpay(catalog_only=True)
+            self.assertEqual(catalog.token, "")
+            with self.assertRaisesRegex(ProviderError, "authentication"):
+                catalog.read("existing-order")
+
     def test_documented_order_status_and_subcent_charge(self):
         self.assertIsNone(interpret_order(PROVIDER_ORDER))
         self.assertEqual(interpret_order({**PROVIDER_ORDER, "fulfillment_status": "rejected"}), ("failed",))
