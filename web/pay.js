@@ -108,6 +108,28 @@ plan.prepareReview = function prepareReview(rows, rate) {
     recipients,
     total_taz: formatTaz(BigInt(payment.total_zats)),
     total_zats: payment.total_zats,
+    scheduleDraft(currentRows, currentRate, opens, closes, maxFee, now = Date.now()) {
+      verifyDraft(currentRows, currentRate)
+      const start = Date.parse(opens), end = Date.parse(closes)
+      if (!Number.isFinite(start) || !Number.isFinite(end) || start <= now || end <= start) {
+        throw new Error('Choose a future start and a closing time after it.')
+      }
+      if (!/^(0|[1-9]\d*)(\.\d{1,8})?$/.test(maxFee) || maxFee.length > 18) {
+        throw new Error('Enter the fee cap in TAZ with up to eight decimal places.')
+      }
+      const [whole, fraction = ''] = maxFee.split('.')
+      const fee = BigInt(whole) * ZATS_PER_TAZ + BigInt(fraction.padEnd(8, '0'))
+      if (fee <= 0n || fee + BigInt(payment.total_zats) > MAX_ZCASH_ZATS) {
+        throw new Error('Choose a positive fee cap within the Testnet amount limit.')
+      }
+      return {
+        version: 1, kind: 'unsigned_payroll_draft', network: 'testnet',
+        opens_at: new Date(start).toISOString(), closes_at: new Date(end).toISOString(),
+        outputs: recipients.map(r => ({address: r.address, zats: r.amount_zats})),
+        total_zats: payment.total_zats, max_fee_zats: String(fee),
+        max_debit_taz: formatTaz(BigInt(payment.total_zats) + fee),
+      }
+    },
     batchRequest(currentRows, currentRate) {
       verifyDraft(currentRows, currentRate)
       return payment.batch

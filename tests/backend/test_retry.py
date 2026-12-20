@@ -1,4 +1,5 @@
 """Offline retries with synthetic wallet receipts and a fake Overpay buyer."""
+import sqlite3
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
@@ -91,3 +92,15 @@ class RetryTests(unittest.TestCase):
         with self.assertRaises(ReviewError):
             self.retry()
         self.assertEqual(self.provider.place.call_count, 2)
+    def test_legacy_retry_migration(self):
+        with sqlite3.connect(self.path) as db:
+            self.addCleanup(db.close)
+            db.execute("DROP TABLE review_retries")
+            db.execute("CREATE TABLE review_retries (order_id TEXT PRIMARY KEY, rejected_provider_id TEXT UNIQUE NOT NULL, session_id TEXT UNIQUE NOT NULL, authorized_at INTEGER NOT NULL)")
+            db.execute("UPDATE review_attempts SET cap=25 WHERE order_id=?", (self.order_id,))
+            db.execute("INSERT INTO review_retries VALUES (?, ?, ?, ?)", (self.order_id, "legacy-provider", "legacy-session", 1))
+        self.assertEqual(self.store.read(self.order_id)["request_key"], "legacy-session")
+        with sqlite3.connect(self.path) as db:
+            self.addCleanup(db.close)
+            row = db.execute("SELECT previous_provider_id, request_key, authorized_cents FROM review_retries").fetchone()
+        self.assertEqual(row, ("legacy-provider", "legacy-session", 25))

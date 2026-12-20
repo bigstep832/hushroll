@@ -41,6 +41,16 @@ assert.throws(() => plan([[21000000, first], [1, second]], 1), /Payroll total ex
 
 const demoRows = [[300, first], [600, second]]
 const review = plan.prepareReview(demoRows, 300000)
+const windowArgs = ['2030-01-01T12:00:00Z', '2030-01-01T12:10:00Z']
+const draft = review.scheduleDraft(demoRows, 300000, ...windowArgs, '0.00005', 0)
+assert.equal(draft.max_debit_taz, '0.00305000')
+assert.equal(draft.max_fee_zats, '5000')
+assert.equal(draft.outputs.length, 2)
+for (const fee of ['0', '-1', 'NaN', '0.000000001']) {
+  assert.throws(() => review.scheduleDraft(demoRows, 300000, ...windowArgs, fee, 0))
+}
+assert.throws(() => review.scheduleDraft(demoRows, 300000, ...windowArgs, '0.01', Date.parse(windowArgs[0])))
+assert.throws(() => review.scheduleDraft(demoRows, 300001, ...windowArgs, '0.01', 0))
 assert.equal(review.total_taz, '0.00300000')
 assert.equal(review.total_zats, '300000')
 assert.deepEqual(review.recipients.map(({amount_taz}) => amount_taz), ['0.00100000', '0.00200000'])

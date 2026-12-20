@@ -16,10 +16,20 @@
 | Actual batch transfer | live-verified | Verified 2026-12-20 01:40 UTC+5 on Zcash Testnet with FastZ and zec.rocks. Both nodes found the same transaction in block 4763528 with 52 confirmations and Ironwood actions. The owner reported two incoming receipts of 0.00100000 and 0.00200000 TAZ in separate Zingo PC 3.1.1 build 210 wallets and supplied matching transaction identifiers |
 | Testnet server mode | live-verified | The team reported that the confirmed payout ran with Custom server selection. An earlier indexer rejected the NU8 consensus branch. The demo runbook specifies Custom and records the Testnet endpoints checked |
 | CipherPay Testnet | blocked | Public documentation opened; credentials and an actual invoice/receipt check are pending |
-| Separate real report payment | blocked | Dedicated Testnet wallets are available to the team. Loading a service address into the invoice pool and observing a confirmed 0.001 TAZ receipt in Zingo remain pending |
+| Integrated paid-review backend | offline-tested | Local API tests verify that missing configuration or a failed catalog check issues no invoice. A separate offline test exercises operator verification, one paid-call reservation, and repeated result reads with a fake provider |
+| Separate real report payment | live-verified | On December 20, 2026, FastZ and zec.rocks independently located the report transaction in Testnet block 4763952 with 10 confirmations at the time of the check. The owner reported exactly 0.00100000 TAZ in the dedicated Hushroll Reports wallet in Zingo PC 3.1.1 (build 210), with a matching transaction ID. The operator recorded 100,000 zats against the second invoice, and the live local API returned `payment_confirmed` / `operator_verified` |
+| Overpay live inference | blocked | On December 20, 2026, the public catalog verified the metered model `openai/gpt-5-mini`. The owner approved one merchant-credits order with a 2-cent ceiling. The provider recorded `fulfillment_status=rejected`, with 0 cents settled and 0 cents captured. It returned no report or reason code. Hushroll returned `result_unavailable` and did not place another paid order |
 | Overpay catalog | live-verified | On December 20, 2026, public `preflight` in the developer terminal verified listing `7d695e95-6c9c-5a26-a685-57fec7f8bfad` for `openai/gpt-5-mini` with a 25 US cent authorization ceiling |
-| Overpay live inference | blocked | Awaiting a confirmed Testnet report receipt and a paid Overpay order. No paid call or observed charge has been recorded |
 | Local release snapshot | offline-tested | A fresh local Git clone of `c60592a` passed ZIP-321 checks, 28 smoke checks, 13 service tests, 5 API tests and `pip check` on macOS using the existing virtual environment. A GitHub clone and fresh dependency installation remain pending |
 | Release and submission | blocked | Clean clone, CI evidence, live demo and judge access pending |
 
-The Testnet payroll batch is confirmed. Receipt amounts are based on the two recipient wallet views reported by the owner. The separate report payment and paid provider call are still pending.
+The Testnet payroll batch and the second invoice's separate report payment are confirmed. Receipt amounts are based on the recipient wallet views reported by the owner. An earlier overpayment was kept separate and did not qualify the first invoice as paid. The single live Overpay attempt returned no usable report.
+
+## Backend integration, 20 December 2026
+
+| Component | Status | Evidence |
+|---|---|---|
+| Order recovery | offline-tested | A SQLite backup of the real demo database recovered the operator-verified 100000-zat receipt, failed inference state and absence of a payment link. No change to the original DB. |
+| Repeated checkout, background inference and revocation | offline-tested | Temporary DB and fake provider tests cover concurrency, changed terms, exact payment, overpayment, revocation, zero-charge recovery and free result retrieval. |
+| Incoming report scanner | implemented | Windows x64 executable built against Zingolib 9.0.0. Live receipt detection requires a local service-wallet UFVK and its birthday. |
+| Overpay delivery | blocked | The existing paid Testnet invoice is recoverable. A new paid provider attempt requires fresh authorization. No delivered report has been observed. |

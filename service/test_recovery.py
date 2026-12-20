@@ -47,8 +47,8 @@ class RecoveryTests(unittest.TestCase):
         with ThreadPoolExecutor(max_workers=4) as pool:
             ids = list(pool.map(allocate, range(4)))
         self.assertEqual(len(set(ids)), 1)
-        self.assertEqual(self.store.recover("same-browser", SUMMARY)["id"], ids[0])
-        self.assertIsNone(self.store.recover("other-browser", SUMMARY))
+        self.assertEqual(self.store.recover_browser("same-browser", SUMMARY)["id"], ids[0])
+        self.assertIsNone(self.store.recover_browser("other-browser", SUMMARY))
 
     def test_recover_after_expiry_and_restart(self):
         with patch("service.review_store.time.time", return_value=self.order["expires_at"] + 1):

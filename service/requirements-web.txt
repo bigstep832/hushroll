@@ -1,2 +1,4 @@
 fastapi==0.115.12
+grpcio==1.86.1
+protobuf==6.33.5
 uvicorn==0.34.2
