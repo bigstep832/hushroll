@@ -66,4 +66,6 @@ On Windows, run the build from an x64 Visual Studio 2022 Developer PowerShell if
 
 The probe creates a fresh wallet in a temporary directory, syncs it from the selected Testnet indexer and asks Zingolib for a read-only proposal preview. Success requires a completed sync and an explicit insufficient-funds result. This tests the live wallet connection and the empty-wallet rejection. A funded wallet is required to evaluate a successful proposal. The probe does not expose a seed, read an existing wallet, or sign a transaction.
 
+Live check on 2026-12-20, Windows x64, Rust 1.100.1, Zingolib 9.0.0 at the pinned revision above. Both FastZ and zec.rocks synced independent temporary wallets through Testnet block 4,765,651 and scanned 116 blocks each. Both returned insufficient funds at proposal preview. Funded proposal inspection and scheduled execution remain pending.
+
 At this revision, Zingolib can calculate a stored proposal and transmit a calculated transaction separately. This could avoid unattended access to a signing key for a short execution window. Expiry depends on height and consensus branch. Holding a signed transaction is spending authority for that transaction, so this path needs separate lifecycle and cancellation checks before it can be used.
