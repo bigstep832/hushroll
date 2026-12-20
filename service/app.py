@@ -1,3 +1,4 @@
+import sqlite3
 from pathlib import Path
 
 from fastapi import FastAPI
@@ -7,9 +8,19 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from .overpay_review import configured_overpay
+from .review_flow import generate_report, refresh_report
+from .review_store import (
+    FEE_ZATS as REVIEW_FEE_ZATS,
+    ReviewError,
+    address_pool,
+    configured_store,
+    database_path,
+    public_order,
+)
+
 
 ORIGIN = "http://127.0.0.1:8000"
-REVIEW_FEE_ZATS = 100_000
 WEB_ROOT = Path(__file__).resolve().parents[1] / "web"
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
@@ -62,38 +73,63 @@ def health():
     return {"ok": True, "mode": "testnet"}
 
 
+@app.exception_handler(ReviewError)
+async def review_error(_request, exc):
+    return error(exc.status, exc.code, str(exc))
+
+
+@app.exception_handler(sqlite3.Error)
+@app.exception_handler(OSError)
+async def storage_error(_request, _exc):
+    return error(503, "storage_unavailable", "Local review storage is temporarily unavailable.")
+
+
 @app.get("/api/config")
 def config():
+    store_configured = database_path() is not None
     return {
         "network": "testnet",
         "payment_mode": "manual",
         "report_fee_zats": REVIEW_FEE_ZATS,
-        "inference_configured": False,
-        "payments_configured": False,
+        "inference_configured": store_configured and configured_overpay() is not None,
+        "payments_configured": store_configured and bool(address_pool()),
     }
-
-
-def review_unavailable():
-    return error(503, "not_configured", "Paid reviews are not configured.")
 
 
 @app.post("/api/review/orders")
 def create_order(body: ReviewOrderRequest):
     if not body.consent:
         return error(400, "consent_required", "Approve sharing the review summary first.")
-    return review_unavailable()
+    return public_order(configured_store().create(body.summary.model_dump(), address_pool()))
 
 
 @app.get("/api/review/orders/{order_id}")
-@app.post("/api/review/orders/{order_id}/refresh")
-@app.get("/api/review/orders/{order_id}/result")
 def read_order(order_id: str):
-    return review_unavailable()
+    return public_order(configured_store().read(order_id))
+
+
+@app.post("/api/review/orders/{order_id}/refresh")
+def refresh(order_id: str, body: EmptyRequest):
+    return public_order(refresh_report(configured_store(), order_id, configured_overpay()))
 
 
 @app.post("/api/review/orders/{order_id}/generate")
 def generate(order_id: str, body: EmptyRequest):
-    return review_unavailable()
+    return public_order(generate_report(configured_store(), order_id, configured_overpay()))
+
+
+@app.get("/api/review/orders/{order_id}/result")
+def result(order_id: str):
+    order = configured_store().read(order_id)
+    if order["state"] != "completed":
+        raise ReviewError(400, "result_unavailable", "No completed report is available.")
+    charge = order["charged_cents"]
+    return {
+        "id": order_id,
+        "text": order["result_text"],
+        "model": order["model"],
+        "charged_cents": float(charge) if charge is not None else None,
+    }
 
 
 @app.get("/onboarding")

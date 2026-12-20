@@ -1,0 +1,121 @@
+# Paid payroll review on Testnet
+
+Hushroll allocates a separate invoice for 100,000 zats (0.001 TAZ). The local
+operator verifies the receipt in the service wallet. After the user consents
+and requests generation, Overpay receives the model and a fixed prompt
+containing only the consented `change_pct` integer and `over_budget` boolean.
+An opaque order reference goes in Overpay's buyer-side session field so a
+timed-out request can be recovered without issuing a second paid POST.
+
+## Configure and start
+
+Run from the repository root with Python 3.11 or later. Install
+`service/requirements-web.txt` for the application or
+`service/requirements-test.txt` for the application and HTTP tests.
+
+```sh
+python3 -m venv .venv
+.venv/bin/python -m pip install -r service/requirements-test.txt
+mkdir -p "$HOME/.config/hushroll"
+export HUSHROLL_NETWORK=testnet HUSHROLL_PAYMENT_MODE=manual
+export HUSHROLL_DB_PATH="$HOME/.config/hushroll/reviews.db"
+export HUSHROLL_SERVICE_ADDRESSES_FILE="$HOME/.config/hushroll/service-addresses.txt"
+.venv/bin/python -m uvicorn service.app:app --host 127.0.0.1 --port 8000
+```
+
+Before creating invoices, generate and verify distinct Testnet Unified
+Addresses in a dedicated Zingo wallet. Save one lowercase address per line in
+the configured file, with no surrounding metadata. Hushroll checks the
+address prefix and syntax. The operator verifies the addresses and shielded
+route in Zingo. Each address is allocated once, even if the order expires.
+Keep the same database across restarts and address pool updates. Keep it outside
+the web root. It stores the local receipt, consented summary and report.
+The FastAPI process and operator CLI must point to the same database.
+
+For a live run, first check the public Overpay listing and its
+`buyer_note_schema`, `delivered_content_schema`, model variants and metered
+authorization bounds. The starter uses listing
+`7d695e95-6c9c-5a26-a685-57fec7f8bfad` and Overpay's Python SDK docs use
+`openai/gpt-5-mini` as an example. Confirm both in the live catalog.
+Set `OVERPAY_LISTING_ID`, `OVERPAY_MODEL` and the explicitly approved maximum
+`OVERPAY_AUTHORIZATION_CENTS` in whole US cents. When ready, load the developer
+token from the local secret file into the server environment:
+
+```sh
+OVERPAY_TOKEN="$(cat "$HOME/.config/hushroll/overpay.key")" \
+  .venv/bin/python -m uvicorn service.app:app --host 127.0.0.1 --port 8000
+```
+
+Open `http://127.0.0.1:8000/`. Create an invoice from the review page after
+approving the exact two summary fields. The buyer signs the separate payment
+in Zingo. Use the operator commands from a terminal with
+`HUSHROLL_DB_PATH` set as above.
+
+```sh
+.venv/bin/python -m service.operator invoice --order-id "$order_id"
+```
+
+Independently verify a confirmed incoming payment in the operator's own
+Testnet wallet. Check the assigned address, 100,000 zats and actual txid.
+Use only a dedicated report payment. Then attest to the observed receipt:
+
+```sh
+.venv/bin/python -m service.operator confirm --order-id "$order_id" \
+  --txid "$verified_txid" --received-zats 100000 --address "$received_address" \
+  --network testnet --attest-confirmed
+```
+
+The UI displays `operator_verified` after refresh. Select **Generate** once
+the single paid Overpay call is authorized. The old `service/report.py`
+command previews a prompt. Paid generation now uses the report API and the
+same receipt ledger throughout.
+
+### Recovery and accounting
+
+- Before a paid POST, the app reserves the paid order in SQLite. A second
+  request reads the current state. A paid response persists the provider order
+  ID before processing the result.
+- If browser or provider communication fails, refresh the existing order.
+  Hushroll queries the known provider ID or searches the opaque session
+  reference after an ambiguous POST. A process interruption before the
+  provider ID is saved triggers this search after 60 seconds. When the
+  provider has no verifiable order, compare with the Overpay order and credits
+  history and keep the local order in reconciliation. The app never replays
+  the paid POST.
+- For late, overpaid, or underpaid receipts, reconcile separately with the
+  operator. Keep the invoice in its existing state. There are no automatic
+  refunds.
+- `.venv/bin/python -m service.operator export` writes a local CSV with counts
+  and verified zats grouped by state. The 100,000-zat demo fee and the observed
+  Overpay charge in USD cents are independent. The pricing hypothesis is to
+  cover the actual inference cost after currency conversion. No margin is
+  measured until an actual call and separate payment have been observed.
+
+## Verification
+
+```sh
+python3 -m unittest discover -s service -v
+.venv/bin/python -m unittest discover -s tests/backend -v
+node test.cjs
+node smoke.cjs
+```
+
+- **OFFLINE** — the storage and provider parsing tests exercise exact fee,
+  unique receipts, expiry, concurrent paid requests, durable result reads
+  and recovery after timeout or restart. HTTP tests exercise the same
+  browser routes when the FastAPI test dependencies are installed.
+- **CipherPay Testnet** — pending an authenticated real invoice and confirmed
+  Testnet receipt with evidence of its exact address, amount and network. The
+  manual operator flow is available for the demo.
+- **Overpay live** — pending network connectivity and approved spend. The
+  adapter uses the documented HTTP endpoint to set an explicit timeout,
+  authorization ceiling, idempotency key and recovery session label. The
+  Python SDK documentation was reviewed. SDK installation and live listing
+  verification are pending.
+- **Separate service payment** — pending an actual confirmed receipt in the
+  operator's Testnet wallet.
+
+References: [Overpay Orders](https://overpay.com/docs/reference/orders),
+[Overpay Objects](https://overpay.com/docs/reference/objects),
+[Overpay Python SDK](https://overpay.com/docs/sdks/python), and
+[CipherPay Testnet](https://testnet.cipherpay.app/en/docs).

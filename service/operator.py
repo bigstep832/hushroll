@@ -1,0 +1,46 @@
+"""Review operator CLI for the same local SQLite database used by FastAPI."""
+
+import argparse
+import csv
+import sys
+
+from .review_store import ReviewError, configured_store
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    show = commands.add_parser("invoice", help="Read the assigned address and amount for wallet verification.")
+    show.add_argument("--order-id", required=True)
+    confirm = commands.add_parser("confirm", help="Record a receipt independently verified in the operator wallet.")
+    confirm.add_argument("--order-id", required=True)
+    confirm.add_argument("--txid", required=True)
+    confirm.add_argument("--received-zats", required=True, type=int)
+    confirm.add_argument("--address", required=True)
+    confirm.add_argument("--network", required=True, choices=("testnet",))
+    confirm.add_argument("--attest-confirmed", required=True, action="store_true",
+                         help="Attest that the separate incoming Testnet payment is confirmed in your wallet.")
+    commands.add_parser("export", help="Write local aggregate reconciliation totals as CSV.")
+    args = parser.parse_args()
+    try:
+        store = configured_store()
+        if args.command == "invoice":
+            order = store.read(args.order_id)
+            print("Network: testnet")
+            print("State:", order["state"])
+            print("Assigned address:", order["service_address"])
+            print("Expected zats:", order["expected_zats"])
+        elif args.command == "confirm":
+            order = store.confirm(args.order_id, txid=args.txid, received_zats=args.received_zats,
+                                  address=args.address, network=args.network)
+            print(order["state"], order["verification"])
+        else:
+            writer = csv.writer(sys.stdout)
+            writer.writerow(("state", "orders", "verified_zats"))
+            writer.writerows(store.accounting())
+    except ReviewError as exc:
+        parser.exit(1, f"{exc.code}: {exc}\n")
+
+
+if __name__ == "__main__":
+    main()
