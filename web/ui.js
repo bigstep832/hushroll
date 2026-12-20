@@ -30,8 +30,9 @@
   var BUDGET_CAP_KZT = reviewUi.BUDGET_CAP_KZT;
   var PERIOD = 'December 2026';
   var NEXT_PAYDAY = 'December 20, 2026';
-  var DRAFT_KEY = 'hushroll.desk.draft.v1';
+  var DRAFT_KEY = 'hushroll.desk.draft.v2';
   var OPTIN_KEY = 'hushroll.desk.optin.v1';
+  var TESTNET_UA_RE = /^utest1[qpzry9x8gf2tvdw0s3jn54khce6mua7l]{60,450}$/;
   var ACTIVE_ORDER_KEY = 'hushroll.desk.active_order.v1';
 
   /* ---------- Consent / summary tracking ---------- */
@@ -98,7 +99,6 @@
   function hasActiveOrder() {
   return getActiveOrderId() !== null;
   }
-  var TESTNET_UA_RE = /^utest1[qpzry9x8gf2tvdw0s3jn54khce6mua7l]{20,}$/;
   var EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
   var SYNTHETIC_RE = /^utest1q{40,}/;
 
@@ -322,7 +322,7 @@
     }
 
     if (selected.length === 0) addError(null, 'rows', 'Select at least one employee for this payroll.');
-    if (selected.length > payApi.MAX_ROWS) addError(null, 'rows', 'A single payroll request supports at most ' + payApi.MAX_ROWS + ' recipients.');
+    if (selected.length > payApi.MAX_RECIPIENTS) addError(null, 'rows', 'A single payroll request supports at most ' + payApi.MAX_RECIPIENTS + ' recipients.');
     if (typeof rate !== 'number' || !Number.isSafeInteger(rate) || rate <= 0) {
       addError(null, 'rate', 'Demo quote must be a positive whole number of KZT per TAZ.');
     }
@@ -354,7 +354,7 @@
     if (validForPlan) {
       try {
         var rows = active.map(function (e) { return [e.salaryKzt, String(e.address).trim()]; });
-        planResult = payApi.plan(rows, rate);
+        planResult = payApi(rows, rate);
       } catch (err) {
         addError(null, 'plan', err && err.message ? err.message : 'Payroll calculation failed.');
       }
@@ -822,9 +822,9 @@
       '<section class="card draft-card">' +
       '<div class="card__head"><div><h2 class="card__title">Local draft</h2><p class="card__sub">Opt-in only. Saves the synthetic payroll table in this browser — no wallet keys, seeds or secrets.</p></div></div>' +
       '<label class="check-row"><input type="checkbox" class="checkbox" data-action="toggle-optin"' + (state.draftsOptIn ? ' checked' : '') + ' data-focus-key="optin">' +
-      '<span>Allow saving payroll drafts on this device (synthetic data only)</span></label>' +
+      '<span>Save demo employee selection on this device</span></label>' +
       '<div class="draft-card__actions">' +
-      '<button type="button" class="btn btn--ghost" data-action="save-draft"' + (state.draftsOptIn ? '' : ' disabled') + '>Save Draft</button>' +
+      '<button type="button" class="btn btn--ghost" data-action="save-draft"' + (state.draftsOptIn ? '' : ' disabled') + '>Save Selection</button>' +
       '<button type="button" class="btn btn--ghost" data-action="reset-draft">Reset to synthetic fixture</button>' +
       savedNote +
       '</div>' +
@@ -832,7 +832,7 @@
 
       '<div class="sticky-actions">' +
       '<div class="sticky-actions__summary"><span class="muted">Total</span><strong class="mono">' + esc(calc.tazTotal ? calc.tazTotal + ' TAZ' : '—') + '</strong><span class="muted">' + esc(formatKzt(calc.totalKzt)) + '</span></div>' +
-      '<div class="sticky-actions__buttons"><button type="button" class="btn btn--ghost" data-action="save-draft"' + (state.draftsOptIn ? '' : ' disabled') + '>Save Draft</button>' +
+      '<div class="sticky-actions__buttons"><button type="button" class="btn btn--ghost" data-action="save-draft"' + (state.draftsOptIn ? '' : ' disabled') + '>Save Selection</button>' +
       '<button type="button" class="btn btn--primary" data-action="open-review"' + (calc.canPlan ? '' : ' disabled') + '>Review &amp; Pay All</button></div>' +
       '</div>' +
       '</div>';
@@ -930,12 +930,13 @@
       return modalShell('Review & Pay All', alertBox('danger', 'No prepared snapshot is available. Close this dialog and review the payroll again.'));
     }
     var activeNames = calc.active.map(function (e) { return e.name; });
-    var anySynthetic = snapshot.rows.some(function (r) { return isSyntheticAddress(r[1]); });
-    var rowsHtml = snapshot.rows.map(function (row, i) {
+    var anySynthetic = snapshot.recipients.some(function (row) { return isSyntheticAddress(row.address); });
+    var rowsHtml = snapshot.recipients.map(function (row, i) {
       return '<tr><td>' + esc(String(i + 1)) + '</td><td>' + esc(activeNames[i] || 'Recipient ' + (i + 1)) + '</td>' +
-        '<td class="mono nowrap">' + esc(snapshot.amounts[i]) + ' TAZ</td><td class="mono muted">' + esc(shortAddress(row[1])) + '</td></tr>';
+        '<td class="mono nowrap">' + esc(row.amount_taz) + ' TAZ</td><td class="mono muted">' + esc(shortAddress(row.address)) + '</td></tr>';
     }).join('');
-    var totalTaz = tazText(snapshot.total_zats);
+    var totalTaz = snapshot.total_taz;
+    var totalKzt = snapshot.recipients.reduce(function (sum, row) { return sum + row.amount_kzt; }, 0);
     var fallbackBox = '<div class="fallback-box">' +
       '<h3 class="card__title">Single-request fallback</h3>' +
       '<p class="muted">Use fallback requests only if you confirmed in Zingo PC that the batch was <strong>never broadcast</strong>. Never send both the batch and single requests.</p>' +
@@ -956,8 +957,8 @@
       '<div><span class="detail-label">Privacy</span><div>' + badge('Shielded · ZIP-321', 'info') + '</div></div></div>' +
 
       '<div class="summary-grid">' +
-      '<div class="summary-cell"><span class="detail-label">Recipients</span><strong>' + esc(String(snapshot.rows.length)) + ' employees</strong></div>' +
-      '<div class="summary-cell"><span class="detail-label">Total amount</span><strong class="mono">' + esc(totalTaz) + ' TAZ</strong><small class="muted">' + esc(formatKzt(snapshot.total_kzt)) + ' at demo quote ' + esc(formatInt(snapshot.rate)) + ' KZT/TAZ</small></div>' +
+      '<div class="summary-cell"><span class="detail-label">Recipients</span><strong>' + esc(String(snapshot.recipients.length)) + ' employees</strong></div>' +
+      '<div class="summary-cell"><span class="detail-label">Total amount</span><strong class="mono">' + esc(totalTaz) + ' TAZ</strong><small class="muted">' + esc(formatKzt(totalKzt)) + ' at demo quote ' + esc(formatInt(snapshot.rate)) + ' KZT/TAZ</small></div>' +
       '<div class="summary-cell"><span class="detail-label">Network fee</span><strong>Confirmed in Zingo PC</strong><small class="muted">Estimated by the wallet before you sign; fees are separate from payroll amounts.</small></div>' +
       '</div>' +
 
@@ -1097,7 +1098,7 @@
       '<p class="muted">Public deployment would require authentication and tenant isolation. This is a local single-user demo.</p></section>' +
       '</div>' +
       '<section class="card"><h2 class="card__title">Local data</h2>' +
-      '<p class="muted">' + esc(savedNote) + ' Drafts are opt-in and contain only the synthetic payroll table. Wallet keys, seeds and viewing keys are never stored.</p>' +
+      '<p class="muted">' + esc(savedNote) + ' Saving is opt-in and remembers the selection of built-in demo employees. Payroll edits stay in this session.</p>' +
       '<div class="draft-card__actions"><button type="button" class="btn btn--ghost" data-action="reset-draft">Clear saved draft and reset fixture</button></div></section>' +
       '</div>';
   }
@@ -1393,24 +1394,6 @@
       return text || fallback || 'Request failed.';
     }
 
-    function normalizeStoredEmployee(raw) {
-      if (!raw || typeof raw !== 'object') return null;
-      var id = reviewUi.cleanText(raw.id, 40);
-      if (!/^[A-Za-z0-9_-]{1,40}$/.test(id)) return null;
-      var salary = typeof raw.salaryKzt === 'number' && Number.isSafeInteger(raw.salaryKzt) && raw.salaryKzt > 0 ? raw.salaryKzt : null;
-      return {
-        id: id,
-        name: reviewUi.cleanText(raw.name, 80),
-        email: reviewUi.cleanText(raw.email, 120),
-        position: reviewUi.cleanText(raw.position, 80),
-        salaryKzt: salary,
-        currency: 'KZT',
-        address: typeof raw.address === 'string' ? raw.address.slice(0, 220) : '',
-        status: raw.status === 'inactive' ? 'inactive' : 'active',
-        selected: raw.selected !== false
-      };
-    }
-
     function restoreDraft() {
       if (safeGet(OPTIN_KEY) !== '1') return;
       state.draftsOptIn = true;
@@ -1418,25 +1401,15 @@
       if (!raw) return;
       try {
         var parsed = JSON.parse(raw);
-        if (!parsed || parsed.version !== 1 || !Array.isArray(parsed.employees) || parsed.employees.length > 50) return;
-        var restored = parsed.employees.map(normalizeStoredEmployee);
-        if (restored.some(function (e) { return !e; })) return;
-        if (!Number.isSafeInteger(parsed.rate) || parsed.rate <= 0) return;
-        state.employees = restored;
-        state.rate = parsed.rate;
-        state.rateInput = String(parsed.rate);
+        if (!parsed || !Array.isArray(parsed.selection) ||
+          parsed.selection.length !== DEFAULT_EMPLOYEES.length ||
+          parsed.selection.some(function (value) { return typeof value !== 'boolean'; })) return;
+        state.employees.forEach(function (employee, index) { employee.selected = parsed.selection[index]; });
         state.draftSavedAt = reviewUi.cleanText(parsed.savedAt, 40) || null;
-        var maxSeq = 4;
-        restored.forEach(function (e) {
-          var m = /^emp-(\d+)$/.exec(e.id);
-          if (m) maxSeq = Math.max(maxSeq, Number(m[1]) + 1);
-        });
-        state.nextEmployeeSeq = maxSeq;
       } catch (err) { /* ignore corrupted draft */ }
     }
 
     function clearReview() {
-      if (payApi.review && typeof payApi.review.clear === 'function') payApi.review.clear();
       state.payroll.review = null;
       state.payroll.singles = [];
       state.payroll.fallbackConfirmed = false;
@@ -1604,7 +1577,7 @@
           return false;
         }
         try {
-          var snapshot = payApi.plan.prepareReview(calc.rows, state.rate);
+          var snapshot = payApi.prepareReview(calc.rows, state.rate);
           state.payroll.review = snapshot;
           state.payroll.fallbackConfirmed = false;
           state.payroll.singles = [];
@@ -1623,7 +1596,8 @@
         var calc = computePayroll(state);
         var uri;
         try {
-          uri = payApi.review.batchRequest(calc.rows, state.rate);
+          if (!state.payroll.review) throw new Error('Prepare the payroll review first.');
+          uri = state.payroll.review.batchRequest(calc.rows, state.rate);
         } catch (err) {
           state.payroll.copyError = errorMessage(err, 'Could not prepare the batch request.');
           notify('danger', state.payroll.copyError);
@@ -1651,6 +1625,7 @@
       },
       toggleFallback: function (checked) {
         state.payroll.fallbackConfirmed = checked === true;
+        if (!state.payroll.fallbackConfirmed) state.payroll.singles = [];
         emit();
       },
       prepareFallback: function () {
@@ -1665,7 +1640,7 @@
           // Contract helper only: one call per recipient index, gated by explicit confirmation.
           var singles = [];
           for (var i = 0; i < calc.rows.length; i++) {
-            singles.push(payApi.review.fallbackRequest(calc.rows, state.rate, i, true));
+            singles.push(state.payroll.review.fallbackRequest(calc.rows, state.rate, i, true));
           }
           state.payroll.singles = singles;
           state.payroll.copyError = '';
@@ -1680,8 +1655,16 @@
         }
       },
       copySingle: function (index) {
-        var uri = state.payroll.singles[index];
-        if (!uri) return Promise.resolve(false);
+        if (!state.payroll.singles[index] || !state.payroll.review) return Promise.resolve(false);
+        var calc = computePayroll(state);
+        var uri;
+        try {
+          uri = state.payroll.review.fallbackRequest(calc.rows, state.rate, index, state.payroll.fallbackConfirmed);
+        } catch (err) {
+          notify('danger', errorMessage(err, 'Could not prepare the single request.'));
+          emit();
+          return Promise.resolve(false);
+        }
         return withCopy(uri, 'Single request for recipient ' + (index + 1) + ' copied.', 'Clipboard unavailable — copy the single request manually.');
       },
       copyAddress: function (id) {
@@ -1708,28 +1691,21 @@
       },
       saveDraft: function () {
         if (!state.draftsOptIn) {
-          notify('danger', 'Enable local draft saving first. Drafts are opt-in and synthetic-only.');
+          notify('danger', 'Enable local demo selection saving first.');
           emit();
           return false;
         }
         var payload = {
-          version: 1,
           savedAt: new Date().toISOString(),
-          rate: Number.isSafeInteger(state.rate) && state.rate > 0 ? state.rate : DEFAULT_RATE,
-          employees: state.employees.map(function (e) {
-            return {
-              id: e.id, name: typeof e.name === 'string' ? e.name : '', email: typeof e.email === 'string' ? e.email : '',
-              position: typeof e.position === 'string' ? e.position : '',
-              salaryKzt: typeof e.salaryKzt === 'number' && Number.isSafeInteger(e.salaryKzt) && e.salaryKzt > 0 ? e.salaryKzt : null,
-              address: typeof e.address === 'string' ? e.address : '',
-              status: e.status === 'inactive' ? 'inactive' : 'active', selected: !!e.selected
-            };
+          selection: DEFAULT_EMPLOYEES.map(function (fixture) {
+            var current = findEmployee(fixture.id);
+            return !!current && current.selected === true;
           })
         };
         var ok = safeSet(DRAFT_KEY, JSON.stringify(payload));
         if (ok) {
           state.draftSavedAt = payload.savedAt;
-          notify('ok', 'Draft saved locally on this device.');
+          notify('ok', 'Demo employee selection saved. Payroll edits stay in this session.');
         } else {
           notify('danger', 'Could not save the draft in this browser.');
         }

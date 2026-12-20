@@ -56,7 +56,7 @@ function makeFetcher(routes) {
 /* ---------- 1. Shared arithmetic: plan(rows, rate) ---------- */
 
 test('plan: baseline fixture 400k + 350k + 300k at 300000 KZT/TAZ', () => {
-  const result = pay.plan([[400000, A1], [350000, A2], [300000, A3]], 300000);
+  const result = pay([[400000, A1], [350000, A2], [300000, A3]], 300000);
   assert.deepEqual(result.amounts, ['1.33333333', '1.16666667', '1.00000000']);
   assert.equal(pay.formatZats(result.total_zats), '3.50000000');
   assert.equal(result.total_zats, '350000000');
@@ -64,51 +64,46 @@ test('plan: baseline fixture 400k + 350k + 300k at 300000 KZT/TAZ', () => {
   assert.equal(result.amount_zats[1], '116666667');
   assert.equal(result.batch, 'zcash:?address=' + A1 + '&amount=1.33333333&address.1=' + A2 + '&amount.1=1.16666667&address.2=' + A3 + '&amount.2=1.00000000');
   assert.equal(result.singles.length, 3);
-  assert.equal(result.singles[1], 'zcash:?address=' + A2 + '&amount=1.16666667');
+  assert.equal(result.singles[1], 'zcash:' + A2 + '?amount=1.16666667');
 });
 
 test('plan: rounds each line half-up to zats with BigInt (ties upward)', () => {
-  const r = pay.plan([[1, A1]], 200000000); // 1 KZT = 0.5 zat => tie => 1 zat
+  const r = pay([[1, A1]], 200000000); // 1 KZT = 0.5 zat => tie => 1 zat
   assert.equal(r.amounts[0], '0.00000001');
-  const r2 = pay.plan([[1, A1]], 300000); // 333.333.. => 333 zats
+  const r2 = pay([[1, A1]], 300000); // 333.333.. => 333 zats
   assert.equal(r2.amounts[0], '0.00000333');
-  const r3 = pay.plan([[2, A1]], 300000); // 666.666.. => 667 zats
+  const r3 = pay([[2, A1]], 300000); // 666.666.. => 667 zats
   assert.equal(r3.amounts[0], '0.00000667');
-  const r4 = pay.plan([[1, A1]], 100000000000); // 1e8/1e11 = 0.001 zat => 0
-  assert.equal(r4.amounts[0], '0.00000000');
+  assert.throws(() => pay([[1, A1]], 100000000000), /rounds to zero/);
 });
 
 test('plan: rejects empty, >10 rows, zero/negative, bad rate, missing address', () => {
-  assert.throws(() => pay.plan([], 300000), /at least one/i);
+  assert.throws(() => pay([], 300000), /1–10 recipients/);
   const eleven = Array.from({ length: 11 }, () => [1000, A1]);
-  assert.throws(() => pay.plan(eleven, 300000), /at most 10/i);
-  assert.throws(() => pay.plan([[0, A1]], 300000), /positive integer/i);
-  assert.throws(() => pay.plan([[-5, A1]], 300000), /positive integer/i);
-  assert.throws(() => pay.plan([[1000.5, A1]], 300000), /positive integer/i);
-  assert.throws(() => pay.plan([[1000, A1]], 0), /Rate must be/i);
-  assert.throws(() => pay.plan([[1000, A1]], -1), /Rate must be/i);
-  assert.throws(() => pay.plan([[1000, A1]], 1.5), /Rate must be/i);
-  assert.throws(() => pay.plan([[1000, '']], 300000), /address is required/i);
+  assert.throws(() => pay(eleven, 300000), /1–10 recipients/);
+  for (const amount of [0, -5, 1000.5]) assert.throws(() => pay([[amount, A1]], 300000), /whole tenge/);
+  for (const rate of [0, -1, 1.5]) assert.throws(() => pay([[1000, A1]], rate), /whole-number quote/);
+  assert.throws(() => pay([[1000, '']], 300000), /Testnet unified addresses/);
+  assert.throws(() => pay([[1000, A1.replace('utest1', 'u1')]], 300000), /Testnet unified addresses/);
+  assert.throws(() => pay([[1000, A1], [1000, A1]], 300000), /Repeated address/);
+  assert.throws(() => pay([[21000001, A1]], 1), /Zcash limit/);
 });
 
 test('review: frozen snapshot, edit detection, gated fallback', () => {
-  pay.review.clear();
   const rows = [[400000, A1], [350000, A2], [300000, A3]];
-  const snapshot = pay.plan.prepareReview(rows, 300000);
+  const snapshot = pay.prepareReview(rows, 300000);
   assert.equal(snapshot.total_zats, '350000000');
   assert.equal(Object.isFrozen(snapshot), true);
-  assert.equal(Object.isFrozen(snapshot.rows[0]), true);
-  assert.equal(pay.review.batchRequest(rows, 300000), snapshot.batch);
+  assert.equal(Object.isFrozen(snapshot.recipients[0]), true);
+  assert.equal(snapshot.batchRequest(rows, 300000), pay(rows, 300000).batch);
   // edit after snapshot => refused
   const edited = [[500000, A1], [350000, A2], [300000, A3]];
-  assert.throws(() => pay.review.batchRequest(edited, 300000), /changed after review/i);
-  assert.throws(() => pay.review.fallbackRequest(rows, 300000, 0, false), /never broadcast/i);
-  assert.throws(() => pay.review.fallbackRequest(rows, 300000, 0), /never broadcast/i);
-  assert.equal(pay.review.fallbackRequest(rows, 300000, 1, true), snapshot.singles[1]);
-  assert.throws(() => pay.review.fallbackRequest(rows, 300000, 5, true), /Unknown recipient/i);
-  assert.throws(() => pay.review.fallbackRequest(edited, 300000, 0, true), /changed after review/i);
-  pay.review.clear();
-  assert.throws(() => pay.review.batchRequest(rows, 300000), /Prepare the payment review/i);
+  assert.throws(() => snapshot.batchRequest(edited, 300000), /Payroll changed/);
+  assert.throws(() => snapshot.fallbackRequest(rows, 300000, 0, false), /never broadcast/i);
+  assert.throws(() => snapshot.fallbackRequest(rows, 300000, 0), /never broadcast/i);
+  assert.equal(snapshot.fallbackRequest(rows, 300000, 1, true), pay(rows, 300000).singles[1]);
+  assert.throws(() => snapshot.fallbackRequest(rows, 300000, 5, true), /Select a recipient/);
+  assert.throws(() => snapshot.fallbackRequest(edited, 300000, 0, true), /Payroll changed/);
 });
 
 /* ---------- 2. Deterministic summary + review API client ---------- */
@@ -304,7 +299,7 @@ test('overview and payroll show exact fixture numbers and no fake balances', () 
   assert.ok(payroll.includes('Placeholder demo address'));
   assert.ok(payroll.includes('Within budget'));
   assert.ok(payroll.includes('1.33333333'));
-  assert.ok(payroll.includes('Save Draft'));
+  assert.ok(payroll.includes('Save Selection'));
 });
 
 test('payroll page shows validation errors for invalid rows', () => {
@@ -354,7 +349,7 @@ test('wallet handoff: review snapshot, copy batch, edit clears review, fallback 
   const ok = await c.copyBatch();
   assert.equal(ok, true);
   assert.equal(copied.length, 1);
-  assert.equal(copied[0], pay.plan([[400000, A1], [350000, A2], [300000, A3]], 300000).batch);
+  assert.equal(copied[0], pay([[400000, A1], [350000, A2], [300000, A3]], 300000).batch);
   st = c.getState();
   assert.equal(st.payroll.status, 'awaiting_signature');
   assert.ok(ui.renderApp(st).includes('Awaiting signature'));
@@ -367,7 +362,10 @@ test('wallet handoff: review snapshot, copy batch, edit clears review, fallback 
   c.toggleFallback(true);
   assert.equal(c.prepareFallback(), true);
   assert.equal(c.getState().payroll.singles.length, 3);
-  assert.equal(c.getState().payroll.singles[2], pay.plan([[400000, A1], [350000, A2], [300000, A3]], 300000).singles[2]);
+  assert.equal(c.getState().payroll.singles[2], pay([[400000, A1], [350000, A2], [300000, A3]], 300000).singles[2]);
+  c.toggleFallback(false);
+  assert.equal(c.getState().payroll.singles.length, 0);
+  assert.equal(await c.copySingle(2), false);
 
   // Editing a salary after review clears the snapshot and invalidates copying
   c.updateEmployeeField('emp-1', 'salaryKzt', '500000');
@@ -378,7 +376,7 @@ test('wallet handoff: review snapshot, copy batch, edit clears review, fallback 
   const okAfterEdit = await c.copyBatch();
   assert.equal(okAfterEdit, false);
   assert.equal(copied.length, 1, 'nothing copied after edit');
-  assert.match(st.payroll.copyError, /Prepare the payment review first/i);
+  assert.match(st.payroll.copyError, /Prepare the payroll review first/i);
   // after edit: +15% / over budget is visible on payroll page
   const editedHtml = ui.renderApp(st);
   assert.ok(editedHtml.includes('Over budget'));
@@ -438,32 +436,36 @@ test('local drafts are opt-in, persist only synthetic payroll data, and reset cl
   assert.equal(c.saveDraft(), false, 'saving requires opt-in');
   c.toggleOptIn(true);
   c.updateEmployeeField('emp-1', 'salaryKzt', '460000');
+  c.updateEmployeeField('emp-1', 'address', REAL_A);
+  c.toggleEmployeeSelected('emp-1');
   c.setRate('250000');
   assert.equal(c.saveDraft(), true);
   assert.equal(storage.data['hushroll.desk.optin.v1'], '1');
-  const raw = storage.data['hushroll.desk.draft.v1'];
-  assert.ok(raw.includes('460000'));
-  assert.equal(/seed|privateKey|private_key|viewingKey/i.test(raw), false, 'no secrets in local draft');
+  const raw = storage.data['hushroll.desk.draft.v2'];
+  assert.deepEqual(Object.keys(JSON.parse(raw)).sort(), ['savedAt', 'selection']);
+  assert.deepEqual(JSON.parse(raw).selection, [false, true, true]);
 
   // A fresh controller restores the opted-in draft
   c = ui.createController({ initialRoute: '/business/payroll', storage });
   let st = c.getState();
   assert.equal(st.draftsOptIn, true);
-  assert.equal(st.employees[0].salaryKzt, 460000);
-  assert.equal(st.rate, 250000);
+  assert.equal(st.employees[0].salaryKzt, 400000);
+  assert.equal(st.employees[0].address, A1);
+  assert.equal(st.employees[0].selected, false);
+  assert.equal(st.rate, 300000);
   assert.ok(st.draftSavedAt);
   c.resetDraft();
   st = c.getState();
   assert.equal(st.employees[0].salaryKzt, 400000);
   assert.equal(st.rate, 300000);
   assert.equal(st.draftSavedAt, null);
-  assert.equal(storage.data['hushroll.desk.draft.v1'], undefined);
+  assert.equal(storage.data['hushroll.desk.draft.v2'], undefined);
   assert.equal(ui.computePayroll(st).tazTotal, '3.50000000');
 
   // Opt-out removes the draft
   c.saveDraft();
   c.toggleOptIn(false);
-  assert.equal(storage.data['hushroll.desk.draft.v1'], undefined);
+  assert.equal(storage.data['hushroll.desk.draft.v2'], undefined);
 });
 
 /* ---------- 6. AI report flow with fake fetcher (offline) ---------- */

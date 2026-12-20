@@ -17,15 +17,12 @@ Owner: `aruzhanbay17-byte` (Aruzhan) · Branch: `feat/desk`
 | `web/styles.css` | Dark premium fintech design system (`#0B0F14` / `#141B23` / `#B8F34A`), responsive 390–1366+ |
 | `web/ui.js` | Routes, controllers, reusable render components, payroll/employee/draft/personal pages |
 | `web/review-ui.js` | Same-origin client for `/api/config` and `/api/review/orders…` (contract v1) |
-| `web/pay.js` | Shared `plan(rows, rate)` + `review.*` handoff helpers from #3/#7 (see note below) |
+| `web/pay.js` | Shared wallet module for exact arithmetic, network screening and guarded review snapshots |
 | `smoke.cjs` | Offline checks, `node smoke.cjs` (28 checks, zero dependencies) |
 | `dev-server.cjs` | Static preview server with SPA fallback; `/api/*` returns honest `503 not_configured` |
 
-**Note about `web/pay.js`:** the lead owns this file (`feat/wallet`, local commit `748140e`).
-Because the repository had no commits, this branch includes a contract-compliant implementation so
-the UI is runnable. If the lead's version lands, it takes precedence; the UI only calls
-`plan(rows, rate)`, `plan.prepareReview(rows, rate)`, `review.batchRequest(rows, rate)`,
-`review.fallbackRequest/fallbackRequests(...)` and `review.clear()`.
+The initial desk came from `feat/desk` commit `325365ed`. Integration uses the lead's wallet module
+and calls `plan(rows, rate)`, `plan.prepareReview(rows, rate)` and the snapshot's request methods.
 
 ## Run locally
 
@@ -37,8 +34,7 @@ node smoke.cjs                 # offline tests
 
 With the FastAPI foundation on `http://127.0.0.1:8000` serve `web/` as the same-origin frontend
 (root `web/index.html`, assets `styles.css`, `pay.js`, `review-ui.js`, `ui.js`).
-Routes use the History API (`/business/payroll`, …); reloads on deep links need a SPA fallback
-to `index.html` (or open the app from `/` and navigate in-app). `file://` falls back to hash routes.
+Both local servers support direct navigation to `/business/payroll` and the other desk routes.
 
 ## Routes
 
