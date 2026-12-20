@@ -381,7 +381,7 @@ test('wallet handoff: review snapshot, copy batch, edit clears review, fallback 
   assert.equal(copied[0], pay([[400000, A1], [350000, A2], [300000, A3]], 300000).batch);
   st = c.getState();
   assert.equal(st.payroll.status, 'awaiting_signature');
-  assert.ok(ui.renderApp(st).includes('Awaiting signature'));
+  assert.ok(ui.renderApp(st).includes('Wallet handoff'));
 
   // Fallback must stay gated by explicit wallet confirmation
   c.toggleFallback(false);
@@ -420,6 +420,40 @@ test('clipboard failure shows manual request text instead of claiming success', 
   const st = c.getState();
   assert.ok(st.payroll.manualUri && st.payroll.manualUri.startsWith('zcash:?address='));
   assert.ok(ui.renderApp(st).includes('Clipboard unavailable'));
+});
+
+test('receipt matching checks exact amounts, confirmations and a common transaction ID', async () => {
+  const storage = fakeStorage();
+  const c = ui.createController({ initialRoute: '/business/payroll', storage, copyText: async () => true });
+  c.toggleEmployeeSelected('emp-3');
+  c.updateEmployeeField('emp-1', 'salaryKzt', '300');
+  c.updateEmployeeField('emp-2', 'salaryKzt', '600');
+  assert.equal(c.openReceiptCheck(), false);
+  assert.equal(c.openReview(), true);
+  assert.equal(await c.copyBatch(), true);
+  assert.equal(c.openReceiptCheck(), true);
+  assert.match(ui.renderApp(c.getState()), /Check recipient receipts/);
+  const txid = 'ab'.repeat(32);
+  const first = { amount: '0.001', txid, confirmed: true };
+  const second = { amount: '0.00200000', txid: txid.toUpperCase(), confirmed: true };
+  for (const mismatch of [
+    { ...second, amount: '0.00199999' },
+    { ...second, confirmed: false },
+    { ...second, txid: 'cd'.repeat(32) },
+    { ...second, txid: 'abcd' },
+  ]) {
+    assert.equal(c.matchReceipts([first, mismatch]), false);
+    assert.equal(c.getState().payroll.receiptsMatched, false);
+    assert.equal(c.getState().modal.type, 'payroll-receipts');
+  }
+  assert.equal(c.matchReceipts([first, second]), true);
+  const html = ui.renderApp(c.getState());
+  assert.match(html, /Receipts matched locally/);
+  assert.equal(html.includes(txid), false);
+  assert.deepEqual(storage.data, {});
+  assert.equal(await c.copyBatch(), false);
+  c.updateEmployeeField('emp-2', 'salaryKzt', '601');
+  assert.equal(c.getState().payroll.receiptsMatched, false);
 });
 
 test('employee CRUD via modal: validation errors keep the modal open; valid add escapes output', () => {

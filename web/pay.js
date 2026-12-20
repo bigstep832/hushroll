@@ -60,6 +60,28 @@ function plan(rows, rate) {
 plan.MAX_RECIPIENTS = MAX_RECIPIENTS
 plan.formatZats = zats => formatTaz(BigInt(zats))
 
+plan.matchReceipts = function matchReceipts(review, receipts) {
+  if (!review || !Array.isArray(receipts) || receipts.length !== review.recipients.length) {
+    throw new Error('Enter a receipt for each reviewed recipient.')
+  }
+  let batchTxid
+  for (const [index, receipt] of receipts.entries()) {
+    const label = `Recipient ${index + 1}`
+    const amount = typeof receipt?.amount === 'string' && /^([0-9]{1,8})(?:\.([0-9]{1,8}))?$/.exec(receipt.amount.trim())
+    if (!amount) throw new Error(`${label}: enter the received TAZ amount.`)
+    const zats = BigInt(amount[1]) * ZATS_PER_TAZ + BigInt((amount[2] || '').padEnd(8, '0'))
+    if (String(zats) !== review.recipients[index].amount_zats) {
+      throw new Error(`${label}: the received amount differs from the reviewed payroll.`)
+    }
+    const txid = typeof receipt.txid === 'string' && receipt.txid.trim().toLowerCase()
+    if (!txid || !/^[0-9a-f]{64}$/.test(txid)) throw new Error(`${label}: enter the full transaction ID.`)
+    if (receipt.confirmed !== true) throw new Error(`${label}: check that Zingo shows at least one confirmation.`)
+    if (batchTxid && batchTxid !== txid) throw new Error('The receipts refer to different transactions.')
+    batchTxid = txid
+  }
+  return true
+}
+
 plan.prepareReview = function prepareReview(rows, rate) {
   const payment = plan(rows, rate)
   const recipients = Object.freeze(rows.map(([tenge, address], index) => Object.freeze({

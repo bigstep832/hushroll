@@ -83,8 +83,10 @@ to `/business/payroll`, `/business/intelligence` and the other desk routes.
 
 ## Honest states (contract boundaries)
 
-- **Payroll statuses:** `Draft`, `Ready`, `Needs attention`, `Awaiting signature`. The UI never
-  shows `Pending` or `Confirmed` because no wallet/operator evidence reaches the browser yet.
+- **Payroll statuses:** `Draft`, `Ready`, `Needs attention`, `Wallet handoff`, and
+  `Receipts matched locally`. Receipt matching compares the entered TAZ amounts, the shared
+  transaction ID, and the user's confirmation from each Zingo wallet. It runs in memory and
+  does not query the chain. The live verification is recorded separately in [STATUS.md](STATUS.md).
 - **Snapshot:** `Review & Pay All` freezes values with `plan.prepareReview`; edits clear the review
   and invalidate copying (`review.batchRequest` refuses changed rows).
 - **Fallback:** single requests require the checkbox "I checked in Zingo PC that the batch was
@@ -119,7 +121,7 @@ to `/business/payroll`, `/business/intelligence` and the other desk routes.
 - **0:55–1:35 — Wallet handoff.** `Review & Pay All` → modal shows recipients, `3.50000000 TAZ`,
   demo quote `300,000 KZT/TAZ`, network `Zcash Testnet`, privacy `Shielded · ZIP-321`.
   Replace placeholder demo addresses with real Testnet UAs from Zingo PC (warning disappears).
-  Copy ZIP-321 request → status `Awaiting signature`. Show Zingo PC approval + receipt in a
+  Copy ZIP-321 request → status `Wallet handoff`. Show Zingo PC approval + receipt in a
   recipient wallet separately (lead's evidence). Mention fallback gating if needed.
 - **1:35–2:05 — Paid report invoice.** `AI Intelligence`: show Payroll Analysis `+5%`, Budget
   Health `Within budget`, consent preview `{"change_pct":5,"over_budget":false}`. Tick consent →
