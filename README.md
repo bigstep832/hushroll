@@ -46,7 +46,13 @@ Start the local application from the repository root:
 .\.venv\Scripts\python.exe -m uvicorn service.app:app --host 127.0.0.1 --port 8000 --no-access-log
 ```
 
-On macOS or Linux, substitute `.venv/bin/python`. Open `http://127.0.0.1:8000/business/payroll`. The local health and capability endpoints are `/api/health` and `/api/config`.
+On macOS or Linux:
+
+```sh
+.venv/bin/python -m uvicorn service.app:app --host 127.0.0.1 --port 8000 --no-access-log
+```
+
+Open `http://127.0.0.1:8000/business/payroll`. The local health and capability endpoints are `/api/health` and `/api/config`.
 
 To preview the employer desk without Python packages, run `node dev-server.cjs` and open `http://127.0.0.1:4173/`. This preview serves local assets and disables paid reviews.
 

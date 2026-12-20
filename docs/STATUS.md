@@ -16,6 +16,7 @@
 | Separate real report payment | blocked | Dedicated Testnet wallets are available to the team. Loading a service address into the invoice pool and observing a confirmed 0.001 TAZ receipt in Zingo remain pending |
 | Overpay catalog | live-verified | On December 20, 2026, public `preflight` in the developer terminal verified listing `7d695e95-6c9c-5a26-a685-57fec7f8bfad` for `openai/gpt-5-mini` with a 25 US cent authorization ceiling |
 | Overpay live inference | blocked | Awaiting a confirmed Testnet report receipt and a paid Overpay order. No paid call or observed charge has been recorded |
+| Local release snapshot | offline-tested | A fresh local Git clone of `c60592a` passed ZIP-321 checks, 28 smoke checks, 13 service tests, 5 API tests and `pip check` on macOS using the existing virtual environment. A GitHub clone and fresh dependency installation remain pending |
 | Release and submission | blocked | Clean clone, CI evidence, live demo and judge access pending |
 
 No real Testnet receipt or paid provider result has been recorded in this checkout.
