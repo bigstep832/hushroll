@@ -112,7 +112,9 @@ class ReviewApiTests(unittest.TestCase):
             self.assertTrue(self.client.post(path, json=body).json()["result_available"])
         self.assertEqual(self.provider.posts, 1)
         self.client.cookies.clear()
-        self.assertEqual(self.client.post(path, json=body).status_code, 503)
+        new_order = self.client.post(path, json=body)
+        self.assertEqual(new_order.status_code, 200)
+        self.assertNotEqual(new_order.json()["id"], original["id"])
 
     def test_refresh_recovers_wallet_payment_without_placing_an_order(self):
         created = self.client.post("/api/review/orders", json={"summary": SUMMARY, "consent": True}).json()
