@@ -6,7 +6,7 @@
 | Browser UI | implemented | Mock DOM passed. Chrome headless exited after GPU process errors, and the desktop browser check timed out. Real browser and responsive checks remain pending |
 | GitHub | implemented | Private repository, contributor instructions and separate desk/integration/review branches. The offline Actions workflow is prepared in `feat/review`. DNS blocked remote PR and CI verification on December 20, 2026 |
 | Foundation / FastAPI | offline-tested | Same-origin assets, health/config, strict JSON and disabled capabilities when unconfigured. Five API checks passed with FastAPI TestClient. The local sandbox denied a loopback listener |
-| Paid review API | offline-tested | SQLite invoice allocation, operator receipt binding, one paid request per order, recovery and result retrieval tested with simulated receipts and a fake Overpay adapter. Thirteen service checks and five API checks passed |
+| Paid review API | offline-tested | Thirteen service checks and five API checks passed. A separate offline run exercised invoice creation, the operator CLI, one fake Overpay call, repeated result retrieval and the accounting export |
 | Zcash wallet | blocked | Need a running Zingo PC Testnet wallet, synced employer and two distinct recipients |
 | ZIP-321 payroll draft | offline-tested | Exact indexed batch, single-recipient requests, total zats and validation passed `node test.cjs`. See [wallet handoff](wallet.md) |
 | Wallet review snapshot | offline-tested | The employer desk uses `plan.prepareReview` to freeze values and validates the snapshot before copying a batch or fallback. Zingo PC checks are pending |

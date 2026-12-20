@@ -58,7 +58,7 @@ two summary fields. The buyer signs the separate payment in Zingo. Use the
 operator commands from a terminal with `HUSHROLL_DB_PATH` set as above.
 
 ```sh
-.venv/bin/python -m service.operator invoice --order-id "$order_id"
+.venv/bin/python -m service.operator invoice --order-id="$order_id"
 ```
 
 Independently verify a confirmed incoming payment in the operator's own
@@ -66,7 +66,7 @@ Testnet wallet. Check the assigned address, 100,000 zats and actual txid.
 Use only a dedicated report payment. Then attest to the observed receipt:
 
 ```sh
-.venv/bin/python -m service.operator confirm --order-id "$order_id" \
+.venv/bin/python -m service.operator confirm --order-id="$order_id" \
   --txid "$verified_txid" --received-zats 100000 --address "$received_address" \
   --network testnet --attest-confirmed
 ```
