@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from .overpay_review import configured_overpay
-from .review_flow import generate_report, refresh_report
+from .review_flow import generate_report, refresh_report, verify_inference
 from .review_store import (
     FEE_ZATS as REVIEW_FEE_ZATS,
     ReviewError,
@@ -17,6 +17,7 @@ from .review_store import (
     configured_store,
     database_path,
     public_order,
+    unavailable,
 )
 
 
@@ -92,7 +93,7 @@ def config():
         "payment_mode": "manual",
         "report_fee_zats": REVIEW_FEE_ZATS,
         "inference_configured": store_configured and configured_overpay() is not None,
-        "payments_configured": store_configured and bool(address_pool()),
+        "payments_configured": store_configured and configured_store().has_unused_address(address_pool()),
     }
 
 
@@ -100,7 +101,12 @@ def config():
 def create_order(body: ReviewOrderRequest):
     if not body.consent:
         return error(400, "consent_required", "Approve sharing the review summary first.")
-    return public_order(configured_store().create(body.summary.model_dump(), address_pool()))
+    store = configured_store()
+    addresses = address_pool()
+    if not store.has_unused_address(addresses):
+        raise unavailable("No unused Testnet service addresses are available.")
+    verify_inference(configured_overpay())
+    return public_order(store.create(body.summary.model_dump(), addresses))
 
 
 @app.get("/api/review/orders/{order_id}")

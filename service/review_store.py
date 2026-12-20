@@ -127,12 +127,22 @@ class ReviewStore:
             raise ReviewError(404, "unknown_order", "Review order was not found.")
         return order
 
+    @staticmethod
+    def _unused_address(db, addresses):
+        issued = {row[0] for row in db.execute("SELECT service_address FROM review_orders")}
+        return next((address for address in addresses if address not in issued), None)
+
+    def has_unused_address(self, addresses):
+        if not addresses:
+            return False
+        with self.transaction() as db:
+            return self._unused_address(db, addresses) is not None
+
     def create(self, summary, addresses):
         now = int(time.time())
         order_id = secrets.token_urlsafe(24)
         with self.transaction() as db:
-            issued = {row[0] for row in db.execute("SELECT service_address FROM review_orders")}
-            address = next((address for address in addresses if address not in issued), None)
+            address = self._unused_address(db, addresses)
             if address is None:
                 raise unavailable("No unused Testnet service addresses are available.")
             db.execute("""

@@ -13,18 +13,22 @@ def apply_provider_order(store, order_id, provider_order):
     return store.finish(order_id, *result)
 
 
-def generate_report(store, order_id, provider):
-    order = store.read(order_id)
-    if order["state"] in ACTIVE | {"completed", "failed"}:
-        return store.reconcile_if_stale(order_id)
-    if order["state"] != "payment_confirmed":
-        raise ReviewError(400, "payment_required", "Confirmed service payment required.")
+def verify_inference(provider):
     if provider is None:
         raise unavailable("Overpay inference is not configured.")
     try:
         provider.preflight()
     except ProviderError:
         raise ReviewError(502, "provider_unavailable", "The Overpay listing could not be verified.") from None
+
+
+def generate_report(store, order_id, provider):
+    order = store.read(order_id)
+    if order["state"] in ACTIVE | {"completed", "failed"}:
+        return store.reconcile_if_stale(order_id)
+    if order["state"] != "payment_confirmed":
+        raise ReviewError(400, "payment_required", "Confirmed service payment required.")
+    verify_inference(provider)
     order, reserved = store.reserve(order_id)
     if not reserved:
         return order

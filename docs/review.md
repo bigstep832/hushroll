@@ -57,7 +57,10 @@ OVERPAY_TOKEN="$(cat "$HOME/.config/hushroll/overpay.key")" \
 ```
 
 Open `http://127.0.0.1:8000/`. Check that payments and inference are both
-configured on the review page. Create an invoice after approving the exact
+configured on the review page. Payments show as available while the pool
+contains an unused address. The API checks the public listing before allocating
+an invoice and again before generation. If the first check fails, the address
+remains available and the buyer receives no payment request. Create an invoice after approving the exact
 two summary fields. The buyer signs the separate payment in Zingo. Use the
 operator commands from a terminal with `HUSHROLL_DB_PATH` set as above.
 

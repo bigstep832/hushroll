@@ -9,6 +9,7 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from service.app import ORIGIN, app
+from service.overpay_review import ProviderError
 from service.review_store import configured_store
 from service.test_review import ADDRESSES, SUMMARY, FakeOverpay
 
@@ -34,6 +35,20 @@ class ReviewApiTests(unittest.TestCase):
         self.addCleanup(provider.stop)
         self.client = TestClient(app, base_url=ORIGIN, headers={"Origin": ORIGIN})
         self.addCleanup(self.client.close)
+
+    def test_invoices_require_available_inference_and_an_unused_address(self):
+        path = "/api/review/orders"
+        body = {"summary": SUMMARY, "consent": True}
+        with patch("service.app.configured_overpay", return_value=None):
+            self.assertEqual(self.client.post(path, json=body).status_code, 503)
+        with patch.object(self.provider, "preflight", side_effect=ProviderError()):
+            self.assertEqual(self.client.post(path, json=body).status_code, 502)
+
+        for _ in ADDRESSES:
+            self.assertEqual(self.client.post(path, json=body).status_code, 200)
+        self.assertFalse(self.client.get("/api/config").json()["payments_configured"])
+        self.assertEqual(self.client.post(path, json=body).status_code, 503)
+        self.assertEqual(self.provider.posts, 0)
 
     def test_paid_review_through_real_routes(self):
         config = self.client.get("/api/config").json()
