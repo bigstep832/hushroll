@@ -10,10 +10,10 @@ def apply_provider_order(store, order_id, provider_order):
     result = interpret_order(provider_order)
     if result is None:
         return store.read(order_id)
-    return store.finish(order_id, *result)
+    return store.finish(order_id, *result, expected_provider=provider_id(provider_order))
 
 
-def generate_report(store, order_id, provider):
+def generate_report(store, order_id, provider, *, automated=False):
     order = store.read(order_id)
     if order["state"] in ACTIVE | {"completed", "failed"}:
         return store.reconcile_if_stale(order_id)
@@ -25,12 +25,13 @@ def generate_report(store, order_id, provider):
         provider.preflight()
     except ProviderError:
         raise ReviewError(502, "provider_unavailable", "The Overpay listing could not be verified.") from None
-    order, reserved = store.reserve(order_id)
+    terms = (provider.model, provider.listing_id, provider.cap_cents) if automated else None
+    order, reserved = store.reserve(order_id, terms)
     if not reserved:
         return order
 
     try:
-        paid = provider.place(order)
+        paid = provider.place({**dict(order), "id": store.provider_session(order_id)})
         store.record_provider_id(order_id, provider_id(paid))
         return apply_provider_order(store, order_id, paid)
     except (ProviderError, ReviewError):
@@ -46,7 +47,7 @@ def refresh_report(store, order_id, provider):
         return order
     try:
         if identifier is None:
-            identifier = provider.find(order_id)
+            identifier = provider.find(store.provider_session(order_id))
             if identifier is None:
                 return store.read(order_id)
             store.record_provider_id(order_id, identifier)

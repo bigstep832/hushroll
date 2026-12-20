@@ -49,6 +49,31 @@ class ReviewApiTests(unittest.TestCase):
         self.assertEqual(configured_store().accounting(), [])
         self.assertEqual(self.provider.posts, 0)
 
+    def test_restore_keyed_invoice_and_revoke_background_consent(self):
+        import time
+        from service.review_worker import tick
+        self.provider.model = "offline-model"
+        self.provider.listing_id = "offline-listing"
+        self.provider.cap_cents = 2
+        opts = {"model": self.provider.model, "listing_id": self.provider.listing_id,
+                "fee_zats": 100000, "max_charge_cents": 2, "expires_at": int(time.time()) + 600}
+        body = {"summary": SUMMARY, "consent": True, "auto_generate": opts}
+        headers = {"Idempotency-Key": "x" * 32}
+        self.assertEqual(self.client.get("/api/review/current").status_code, 404)
+        response = self.client.post("/api/review/orders", headers=headers, json=body)
+        self.assertEqual(response.status_code, 200)
+        order = response.json()
+        with patch("service.app.configured_overpay", return_value=None):
+            self.assertEqual(self.client.post("/api/review/orders", headers=headers, json=body).json(), order)
+        self.assertEqual(self.client.get("/api/review/current").json(), order)
+        self.assertEqual(self.client.post("/api/review/orders", headers=headers, json={**body, "summary":{**SUMMARY,"change_pct":10}}).status_code, 409)
+        self.assertEqual(self.client.post("/api/review/orders/" + order["id"] + "/revoke", json={}).status_code, 200)
+        store = configured_store()
+        store.confirm(order["id"], txid="c"*64, received_zats=100000,
+                      address=store.read(order["id"])["service_address"], network="testnet")
+        tick(store, self.provider)
+        self.assertEqual(self.provider.posts, 0)
+
     def test_paid_review_through_real_routes(self):
         config = self.client.get("/api/config").json()
         self.assertTrue(config["payments_configured"])

@@ -21,3 +21,12 @@
 | Release and submission | blocked | Clean clone, CI evidence, live demo and judge access pending |
 
 The Testnet payroll batch and the second invoice's separate report payment are confirmed. Receipt amounts are based on the recipient wallet views reported by the owner. An earlier overpayment was kept separate and did not qualify the first invoice as paid. The single live Overpay attempt returned no usable report.
+
+## Backend integration, 20 December 2026
+
+| Component | Status | Evidence |
+|---|---|---|
+| Order recovery | offline-tested | A SQLite backup of the real demo database recovered the operator-verified 100000-zat receipt, failed inference state and absence of a payment link. No change to the original DB. |
+| Repeated checkout, background inference and revocation | offline-tested | Temporary DB and fake provider tests cover concurrency, changed terms, exact payment, overpayment, revocation, zero-charge recovery and free result retrieval. |
+| Incoming report scanner | implemented | Windows x64 executable built against Zingolib 9.0.0. Live receipt detection requires a local service-wallet UFVK and its birthday. |
+| Overpay delivery | blocked | The existing paid Testnet invoice is recoverable. A new paid provider attempt requires fresh authorization. No delivered report has been observed. |
