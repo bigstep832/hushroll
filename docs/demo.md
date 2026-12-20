@@ -1,7 +1,7 @@
 # Hushroll — frontend desk (feat/desk)
 
-Frontend & UI/UX implementation for **Hushroll · One payroll. Private paydays.**
-Owner: `aruzhanbay17-byte` (Aruzhan) · Branch: `feat/desk`
+Frontend & UX implementation for **Hushroll · One payroll. Private paydays.**
+Owner: `aruzhanbay17-byte` (Aruzhan) · Base: `feat/integration` · Work branch: `feat/desk-final` (merge-ready into `feat/desk`)
 
 > The repository was still empty when this branch was created, so the frontend was built against
 > the contracts published in the issues: `docs/CONTRACT.md` and `docs/ACCEPTANCE.md` (#14),
@@ -13,28 +13,54 @@ Owner: `aruzhanbay17-byte` (Aruzhan) · Branch: `feat/desk`
 
 | File | Purpose |
 |---|---|
-| `web/index.html` | App shell, no external fonts/scripts/analytics, CSP-friendly |
-| `web/styles.css` | Dark premium fintech design system (`#0B0F14` / `#141B23` / `#B8F34A`), responsive 390–1366+ |
-| `web/ui.js` | Routes, controllers, reusable render components, payroll/employee/draft/personal pages |
+| `web/index.html` | App shell, no external fonts/scripts/analytics, CSP-friendly; loads `/styles.css`, `/pay.js`, `/review-ui.js`, `/ui.js` from the server root |
+| `web/styles.css` | Dark premium fintech design system (`#0B0F14` / `#141B23` / `#B8F34A`), responsive 390–1366+, visible `:focus-visible`, reduced-motion support |
+| `web/ui.js` | Routes, controllers, payroll/employee/draft/personal pages, `Intl.DateTimeFormat` dates, ARIA alerts, modal focus trap, demo CSV export |
 | `web/review-ui.js` | Same-origin client for `/api/config` and `/api/review/orders…` (contract v1) |
-| `web/pay.js` | Shared wallet module for exact arithmetic, network screening and guarded review snapshots |
-| `smoke.cjs` | Offline checks, `node smoke.cjs` (28 checks, zero dependencies) |
+| `web/pay.js` | Lead's shared wallet module for exact arithmetic, network screening and guarded review snapshots |
+| `smoke.cjs` | Offline checks, `node smoke.cjs` (29 checks, zero dependencies) |
 | `dev-server.cjs` | Static preview server with SPA fallback; `/api/*` returns honest `503 not_configured` |
+| `docs/review-ui-e2e.md` | Backend E2E checklist for this client against PR #19 (`feat/review`) |
+| `docs/demo-cheatsheet.md` | Short cue sheet for the live demo segments |
 
-The initial desk came from `feat/desk` commit `325365ed`. Integration uses the lead's wallet module
-and calls `plan(rows, rate)`, `plan.prepareReview(rows, rate)` and the snapshot's request methods.
+The initial desk came from `feat/desk` commit `325365ed`; this branch builds on `feat/integration`
+(`2b60d63`), uses the lead's wallet module and calls `pay(rows, rate)`, `pay.prepareReview(rows, rate)`
+and the snapshot's request methods.
 
 ## Run locally
 
 ```powershell
 # from the repository root
 node dev-server.cjs            # http://127.0.0.1:4173/
-node smoke.cjs                 # offline tests
+node dev-server.cjs 4174       # alternate port
+node test.cjs                  # wallet / exact arithmetic checks
+node smoke.cjs                 # offline UI checks
 ```
 
-With the FastAPI foundation on `http://127.0.0.1:8000` serve `web/` as the same-origin frontend
-(root `web/index.html`, assets `styles.css`, `pay.js`, `review-ui.js`, `ui.js`).
-Both local servers support direct navigation to `/business/payroll` and the other desk routes.
+Open the preview through the server (`http://127.0.0.1:4173/`) — **do not open `web/index.html` via
+`file://`**: the shell loads absolute `/styles.css`, `/pay.js`, `/review-ui.js` and `/ui.js` paths,
+which `file://` cannot resolve.
+
+With the FastAPI review foundation on `http://127.0.0.1:8000` (PR #19), serve the same `web/` root
+from uvicorn and open **exactly** `http://127.0.0.1:8000/`: the API only accepts `Host: 127.0.0.1`
+and same-origin POSTs from `Origin: http://127.0.0.1:8000`. Both servers support direct navigation
+to `/business/payroll`, `/business/intelligence` and the other desk routes.
+
+## Accessibility & demo export
+
+- **Dates:** order expiry (`expires_at`) and local draft timestamps are formatted with
+  `Intl.DateTimeFormat` in the viewer's local timezone; raw ISO strings are never shown. Invalid or
+  empty values fall back to the original text or `—`.
+- **Announcements:** error alerts use `role="alert"` and `aria-live="assertive"`; info/status notices
+  and toasts use `role="status"` and `aria-live="polite"`; inline payroll row errors are `role="alert"`.
+- **Dialogs:** `role="dialog" aria-modal="true"`, initial focus moves inside, `Tab` / `Shift+Tab` are
+  trapped, and `Escape` closes the dialog and returns focus to the control that opened it.
+- **Focus & motion:** global `:focus-visible` outline in accent `#B8F34A`; under
+  `prefers-reduced-motion: reduce` animations/transitions are removed and hover transforms are disabled.
+- **Demo CSV export:** on `/business/transactions`, `Export synthetic payroll (CSV)` downloads the
+  visible synthetic payroll fixture (`hushroll-demo-payroll.csv`) with a `SYNTHETIC DEMO` source
+  column and a clear Demo/Synthetic label. It is not a transaction log, contains no keys/secrets, and
+  is not offered on Personal pages (those have no verified or synthetic personal history to export).
 
 ## Routes
 
@@ -78,8 +104,10 @@ Both local servers support direct navigation to `/business/payroll` and the othe
   rendered as escaped plain text. `checkout_url` must be HTTPS; unsafe URLs are dropped.
 - **AI output:** escaped, shown as advisory only; provider model/charged_cents shown when present,
   otherwise "Not reported by provider".
-- **Demo selection (#11):** opt-in only. It stores which demo employees were selected.
-  Toggle off or reset removes the saved selection.
+- **Local drafts (#11):** opt-in only and browser-local (`hushroll.desk.draft.v2`). `Save Selection`
+  stores only the selected flags of the built-in synthetic demo employees plus `savedAt`; salary,
+  rate and other payroll edits stay in the session. Reset restores the fixture; toggling opt-in off
+  removes the draft. No wallet keys, seeds, tokens or analytics.
 
 ## 2m50s demo script (frontend parts)
 
@@ -104,7 +132,9 @@ Both local servers support direct navigation to `/business/payroll` and the othe
   text, model and observed charge (or "Not reported"). Emphasise that only two aggregate fields
   were shared and the payroll transaction was never used for payment.
 - **2:35–2:50 — Privacy & limits.** Sidebar → Personal Dashboard (no fabricated balances),
-  settings/local draft opt-in, Testnet + synthetic-data disclaimer.
+  local draft opt-in on Payroll (selection only, stored in this browser), Testnet + synthetic-data
+  disclaimer. Optional: `Transactions` → `Export synthetic payroll (CSV)` (demo-labelled, synthetic
+  rows only).
 
 ## Test coverage (`node smoke.cjs`)
 
@@ -115,7 +145,8 @@ Both local servers support direct navigation to `/business/payroll` and the othe
 - All 15 routes render with escaped user data, Testnet indicator, no fabricated balances/history.
 - Wallet handoff flow (copy → `Awaiting signature`), clipboard failure fallback text, edit clears review.
 - Employee CRUD via modal, XSS escaping, delete.
-- Local drafts opt-in/restore/reset/opt-out and absence of secrets.
+- Local drafts opt-in/restore/reset/opt-out, selection-only payload and absence of secrets.
+- Formatted timestamps (`Intl.DateTimeFormat`), ARIA live/alert semantics and escaped demo CSV export.
 - AI flow with fake fetcher: config fee, exact consent body, disabled generate before confirmation,
   refresh → `operator_verified`, single generate, escaped result, repeated generate refused.
 - 503/unavailable service, provider timeout → `needs_reconciliation` without retry.
