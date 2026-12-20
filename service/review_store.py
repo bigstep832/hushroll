@@ -41,7 +41,7 @@ def database_path():
     value = os.environ.get("HUSHROLL_DB_PATH")
     if not value or os.environ.get("HUSHROLL_NETWORK", "testnet") != "testnet":
         return None
-    if os.environ.get("HUSHROLL_PAYMENT_MODE", "manual") != "manual":
+    if os.environ.get("HUSHROLL_PAYMENT_MODE", "manual") not in ("manual", "wallet_scan"):
         return None
     path = Path(value).expanduser().resolve()
     if path == WEB_ROOT or WEB_ROOT in path.parents or not path.parent.is_dir():
@@ -74,7 +74,7 @@ def public_order(order):
         "state": state,
         "network": "testnet",
         "expected_zats": order["expected_zats"],
-        "payment_mode": "manual",
+        "payment_mode": os.environ.get("HUSHROLL_PAYMENT_MODE", "manual"),
         "payment_uri": (
             f'zcash:?address={order["service_address"]}&amount=0.00100000'
             if state == "awaiting_payment" else None
@@ -82,7 +82,8 @@ def public_order(order):
         "checkout_url": None,
         "verification": order["verification"],
         "expires_at": datetime.fromtimestamp(order["expires_at"], timezone.utc).isoformat(),
-        "message": MESSAGES[state],
+        "message": ("Incoming Testnet payment verified by the service wallet." if state == "payment_confirmed"
+                    and order["verification"] == "wallet_verified" else MESSAGES.get(state, "Payment needs operator reconciliation.")),
         "result_available": state == "completed",
     }
 
@@ -116,6 +117,14 @@ class ReviewStore:
                     )
                 """)
                 db.execute("BEGIN IMMEDIATE")
+                db.execute("""CREATE TABLE IF NOT EXISTS review_attempts (
+                    request_key TEXT PRIMARY KEY, order_id TEXT UNIQUE NOT NULL,
+                    model TEXT, listing TEXT, cap INTEGER, deadline INTEGER,
+                    revoked INTEGER NOT NULL DEFAULT 0
+                )""")
+                db.execute("""CREATE TABLE IF NOT EXISTS review_retries (
+                    order_id TEXT PRIMARY KEY, rejected_provider_id TEXT UNIQUE NOT NULL,
+                    session_id TEXT UNIQUE NOT NULL, authorized_at INTEGER NOT NULL)""")
                 yield db
         finally:
             db.close()
@@ -127,10 +136,41 @@ class ReviewStore:
             raise ReviewError(404, "unknown_order", "Review order was not found.")
         return order
 
-    def create(self, summary, addresses):
+    def recover(self, key, summary=None, grant=None):
+        with self.transaction() as db:
+            return self._recover(db, key, summary, grant)
+
+    def _recover(self, db, key, summary, grant):
+        intent = db.execute("SELECT * FROM review_attempts WHERE request_key=?", (key,)).fetchone()
+        if intent is None:
+            return None
+        order = self._order(db, intent["order_id"])
+        if summary is not None:
+            terms = tuple(intent[k] for k in ("model", "listing", "cap", "deadline"))
+            if (order["change_pct"], bool(order["over_budget"])) != (summary["change_pct"], summary["over_budget"]) or terms != (grant or (None,) * 4):
+                raise ReviewError(409, "intent_conflict", "This checkout already has different terms.")
+        return order
+
+    def create(self, summary, addresses, key=None, grant=None, *, single_checkout=False):
         now = int(time.time())
         order_id = secrets.token_urlsafe(24)
         with self.transaction() as db:
+            if key:
+                existing = self._recover(db, key, summary, grant)
+                if existing:
+                    return existing
+            if single_checkout or key:
+                active = db.execute("""SELECT 1 FROM review_orders WHERE
+                    (state='awaiting_payment' AND expires_at>?) OR state IN
+                    ('payment_confirmed','generating','needs_reconciliation','payment_exception') LIMIT 1""", (now,)).fetchone()
+                if active:
+                    raise ReviewError(409, "active_checkout", "Recover the existing report order first.")
+                paid_failure = db.execute("""SELECT 1 FROM review_orders WHERE state='failed'
+                    AND verification IS NOT NULL AND received_zats=expected_zats
+                    AND change_pct=? AND over_budget=? LIMIT 1""",
+                    (summary["change_pct"], summary["over_budget"])).fetchone()
+                if paid_failure:
+                    raise ReviewError(409, "paid_report_unavailable", "Payment received. Recover the existing report; do not pay again.")
             issued = {row[0] for row in db.execute("SELECT service_address FROM review_orders")}
             address = next((address for address in addresses if address not in issued), None)
             if address is None:
@@ -140,7 +180,56 @@ class ReviewStore:
                 (id, created_at, expires_at, state, expected_zats, service_address, change_pct, over_budget)
                 VALUES (?, ?, ?, 'awaiting_payment', ?, ?, ?, ?)
             """, (order_id, now, now + ORDER_LIFETIME, FEE_ZATS, address, summary["change_pct"], summary["over_budget"]))
+            if key:
+                db.execute("INSERT INTO review_attempts VALUES (?,?,?,?,?,?,0)",
+                           (key, order_id, *(grant or (None,) * 4)))
             return self._order(db, order_id)
+
+    def current(self):
+        with self.transaction() as db:
+            db.execute("UPDATE review_orders SET state='expired' WHERE state='awaiting_payment' AND expires_at<=?", (int(time.time()),))
+            rows = db.execute("SELECT * FROM review_orders WHERE state IN ('awaiting_payment','payment_confirmed','generating','needs_reconciliation','payment_exception') LIMIT 2").fetchall()
+            if len(rows) > 1:
+                raise ReviewError(409, "ambiguous_checkout", "Multiple active orders require operator review.")
+            return rows[0] if rows else db.execute("SELECT * FROM review_orders ORDER BY created_at DESC,rowid DESC LIMIT 1").fetchone()
+
+    def revoke(self, order_id):
+        with self.transaction() as db:
+            order = self._order(db, order_id)
+            if order["state"] not in ("awaiting_payment", "payment_confirmed"):
+                raise ReviewError(409, "already_closed", "The request can no longer be revoked.")
+            db.execute("UPDATE review_attempts SET revoked=1 WHERE order_id=?", (order_id,))
+            return order
+
+    def pending_work(self):
+        with self.transaction() as db:
+            return db.execute("""SELECT o.id,o.state FROM review_orders o
+                LEFT JOIN review_attempts a ON a.order_id=o.id
+                WHERE (o.state='payment_confirmed' AND a.revoked=0 AND a.deadline>?)
+                OR o.state IN ('generating','needs_reconciliation')""", (int(time.time()),)).fetchall()
+
+    def provider_session(self, order_id):
+        with self.transaction() as db:
+            row = db.execute("SELECT session_id FROM review_retries WHERE order_id=?", (order_id,)).fetchone()
+            return row[0] if row else order_id
+
+    def authorize_retry(self, order_id, rejected_id, terms):
+        now = int(time.time())
+        with self.transaction() as db:
+            order = self._order(db, order_id)
+            if (order["state"] != "failed" or not order["verification"] or not order["txid"]
+                    or order["received_zats"] != order["expected_zats"] or order["provider_order_id"] != rejected_id):
+                raise ReviewError(409, "retry_unavailable", "The invoice is not eligible for recovery.")
+            if db.execute("SELECT 1 FROM review_retries WHERE order_id=?", (order_id,)).fetchone():
+                raise ReviewError(409, "retry_used", "This invoice already had a recovery attempt.")
+            session = secrets.token_urlsafe(24)
+            db.execute("INSERT INTO review_retries VALUES (?,?,?,?)", (order_id, rejected_id, session, now))
+            db.execute("""INSERT INTO review_attempts VALUES (?,?,?,?,?,?,0)
+                          ON CONFLICT(order_id) DO UPDATE SET model=excluded.model,listing=excluded.listing,
+                          cap=excluded.cap,deadline=excluded.deadline,revoked=0""",
+                       (secrets.token_urlsafe(24), order_id, *terms, now + 300))
+            db.execute("""UPDATE review_orders SET state='payment_confirmed',provider_order_id=NULL,
+                       generation_started_at=NULL,result_text=NULL,charged_cents=NULL,model=NULL WHERE id=?""", (order_id,))
 
     def read(self, order_id):
         now = int(time.time())
@@ -151,7 +240,18 @@ class ReviewStore:
             """, (order_id, now))
             return self._order(db, order_id)
 
-    def confirm(self, order_id, *, txid, received_zats, address, network):
+    def waiting(self):
+        with self.transaction() as db:
+            return db.execute("""SELECT * FROM review_orders WHERE (state='awaiting_payment' AND expires_at>?)
+                              OR (state='payment_confirmed' AND verification='wallet_verified')""",
+                              (int(time.time()),)).fetchall()
+
+    def flag_payment(self, order_id):
+        with self.transaction() as db:
+            db.execute("""UPDATE review_orders SET state='payment_exception' WHERE id=?
+                       AND state IN ('awaiting_payment','payment_confirmed')""", (order_id,))
+
+    def confirm(self, order_id, *, txid, received_zats, address, network, verification="operator_verified"):
         if network != "testnet":
             raise ReviewError(400, "wrong_network", "Review payments must be on Testnet.")
         if not re.fullmatch(r"[0-9a-fA-F]{64}", txid):
@@ -173,14 +273,20 @@ class ReviewStore:
             if order["state"] != "awaiting_payment" or order["expires_at"] <= now:
                 raise ReviewError(400, "invalid_state", "This invoice is closed. Reconcile the payment manually.")
             db.execute("""
-                UPDATE review_orders SET state = 'payment_confirmed', verification = 'operator_verified',
+                UPDATE review_orders SET state = 'payment_confirmed', verification = ?,
                     txid = ?, received_zats = ?, confirmed_at = ?
                 WHERE id = ?
-            """, (txid, received_zats, now, order_id))
+            """, (verification, txid, received_zats, now, order_id))
             return self._order(db, order_id)
 
-    def reserve(self, order_id):
+    def reserve(self, order_id, automatic=None):
         with self.transaction() as db:
+            grant = db.execute("SELECT * FROM review_attempts WHERE order_id=? AND model IS NOT NULL", (order_id,)).fetchone()
+            if automatic is not None:
+                if not grant or grant["revoked"] or grant["deadline"] <= int(time.time()) or tuple(grant[k] for k in ("model","listing","cap")) != automatic:
+                    return self._order(db, order_id), False
+            elif grant:
+                raise ReviewError(409, "automatic_order", "This order uses a separate automation authorization.")
             changed = db.execute("""
                 UPDATE review_orders SET state = 'generating', generation_started_at = ?
                 WHERE id = ? AND state = 'payment_confirmed'
@@ -219,13 +325,13 @@ class ReviewStore:
             """, (order_id,))
             return self._order(db, order_id)
 
-    def finish(self, order_id, state, text=None, model=None, charged_cents=None):
+    def finish(self, order_id, state, text=None, model=None, charged_cents=None, *, expected_provider=None):
         with self.transaction() as db:
             db.execute("""
                 UPDATE review_orders SET state = ?, result_text = ?, model = ?, charged_cents = ?
                 WHERE id = ? AND state IN ('generating', 'needs_reconciliation')
-                    AND provider_order_id IS NOT NULL
-            """, (state, text, model, charged_cents, order_id))
+                    AND provider_order_id IS NOT NULL AND (? IS NULL OR provider_order_id=?)
+            """, (state, text, model, charged_cents, order_id, expected_provider, expected_provider))
             return self._order(db, order_id)
 
     def accounting(self):
