@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from .overpay_review import ProviderError, configured_overpay
+from .wallet_network import network_status
 from .review_flow import generate_report, refresh_report
 from .review_store import (
     FEE_ZATS as REVIEW_FEE_ZATS,
@@ -25,6 +26,7 @@ ORIGIN = "http://127.0.0.1:8000"
 WEB_ROOT = Path(__file__).resolve().parents[1] / "web"
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+app.get("/api/wallet/network")(network_status)
 
 
 def error(status, code, message):
