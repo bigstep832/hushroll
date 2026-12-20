@@ -44,3 +44,16 @@ Run the offline unit checks from the repository root with `python -m unittest pa
 The wallet process must hold exclusive access to the wallet, verify the proposal against the approved instruction, and claim a run before attempting submission. On recovery, while holding that same lock, move an unfinished attempt to `needs_reconciliation` and inspect wallet history. The journal provides no signing, scheduling service, provider connection or chain confirmation. Keep automation unavailable until the wallet adapter is verified.
 
 `payroll_executor/proposal.py` checks the actual wallet proposal against the local approval before claiming a run. The adapter must derive the network, sync status, account, input pools, exact external Ironwood receivers, change ownership and fee from the same proposal under the wallet lock. It must never populate those facts using browser assertions or copy them from the intended payment. If Zingolib cannot supply any required fact, stop before claiming. A mismatch does not consume an attempt.
+
+### Native proposal inspection
+
+`payroll_executor/zingolib/inspect.rs` is a read-only inspection step for proposals from the dedicated Testnet wallet. It checks the actual selected input pools, payment indices, outputs, change pool and fee using the types returned by Zingolib. The caller still has to verify wallet sync, hold exclusive access to the approved account and bind the inspected proposal to the stored instruction. A website JSON draft is never an approval.
+
+Compile the inspector in a separate checkout at Zingolib revision `a71bd053d4d5d177d787066d9abaf2552ec1753d`. The example uses the upstream lockfile and runs without loading a wallet. The feature selects runtime Sapling parameters to avoid fetching them during the build.
+
+```powershell
+Copy-Item -LiteralPath payroll_executor/zingolib/inspect.rs -Destination ../zingolib-source/crates/zingolib/examples/hushroll_inspect.rs
+cargo +stable check --locked --manifest-path ../zingolib-source/Cargo.toml -p zingolib --example hushroll_inspect --features runtime-sapling-params
+```
+
+At this revision, Zingolib can calculate a stored proposal and transmit a calculated transaction separately. This could avoid unattended access to a signing key for a short execution window. Expiry depends on height and consensus branch. Holding a signed transaction is spending authority for that transaction, so this path needs separate lifecycle and cancellation checks before it can be used.
