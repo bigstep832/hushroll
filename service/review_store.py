@@ -116,25 +116,67 @@ class ReviewStore:
                         result_text TEXT, model TEXT, charged_cents TEXT
                     )
                 """)
+                db.execute("""
+                    CREATE TABLE IF NOT EXISTS review_sessions (
+                        browser TEXT NOT NULL, order_id TEXT PRIMARY KEY REFERENCES review_orders(id)
+                    )
+                """)
+                db.execute("CREATE INDEX IF NOT EXISTS review_browser ON review_sessions(browser)")
+                db.execute("""
+                    CREATE TABLE IF NOT EXISTS review_retries (
+                        order_id TEXT NOT NULL REFERENCES review_orders(id),
+                        previous_provider_id TEXT PRIMARY KEY,
+                        request_key TEXT UNIQUE NOT NULL, authorized_cents INTEGER NOT NULL,
+                        created_at INTEGER NOT NULL
+                    )
+                """)
+                db.execute("CREATE INDEX IF NOT EXISTS retries_by_order ON review_retries(order_id)")
                 db.execute("BEGIN IMMEDIATE")
                 db.execute("""CREATE TABLE IF NOT EXISTS review_attempts (
                     request_key TEXT PRIMARY KEY, order_id TEXT UNIQUE NOT NULL,
                     model TEXT, listing TEXT, cap INTEGER, deadline INTEGER,
                     revoked INTEGER NOT NULL DEFAULT 0
                 )""")
-                db.execute("""CREATE TABLE IF NOT EXISTS review_retries (
-                    order_id TEXT PRIMARY KEY, rejected_provider_id TEXT UNIQUE NOT NULL,
-                    session_id TEXT UNIQUE NOT NULL, authorized_at INTEGER NOT NULL)""")
+                columns = {row["name"] for row in db.execute("PRAGMA table_info(review_retries)")}
+                if "session_id" in columns:
+                    db.execute("ALTER TABLE review_retries RENAME TO review_retries_legacy")
+                    db.execute("CREATE TABLE review_retries (order_id TEXT NOT NULL REFERENCES review_orders(id), previous_provider_id TEXT PRIMARY KEY, request_key TEXT UNIQUE NOT NULL, authorized_cents INTEGER NOT NULL, created_at INTEGER NOT NULL)")
+                    db.execute("INSERT INTO review_retries SELECT r.order_id, r.rejected_provider_id, r.session_id, a.cap, r.authorized_at FROM review_retries_legacy r JOIN review_attempts a ON a.order_id = r.order_id")
+                    if db.execute("SELECT COUNT(*) FROM review_retries").fetchone()[0] != db.execute("SELECT COUNT(*) FROM review_retries_legacy").fetchone()[0]:
+                        raise RuntimeError("Cannot migrate retry history without authorization")
+                    db.execute("CREATE INDEX IF NOT EXISTS retries_v2_by_order ON review_retries(order_id)")
                 yield db
         finally:
             db.close()
 
     @staticmethod
     def _order(db, order_id):
-        order = db.execute("SELECT * FROM review_orders WHERE id = ?", (order_id,)).fetchone()
+        order = db.execute("""
+            SELECT o.*, COALESCE((
+                SELECT request_key FROM review_retries WHERE order_id = o.id ORDER BY rowid DESC LIMIT 1
+            ), o.id) AS request_key FROM review_orders o WHERE id = ?
+        """, (order_id,)).fetchone()
         if order is None:
             raise ReviewError(404, "unknown_order", "Review order was not found.")
         return order
+
+    @staticmethod
+    def _unused_address(db, addresses):
+        issued = {row[0] for row in db.execute("SELECT service_address FROM review_orders")}
+        return next((address for address in addresses if address not in issued), None)
+    def has_unused_address(self, addresses):
+        if not addresses:
+            return False
+        with self.transaction() as db:
+            return self._unused_address(db, addresses) is not None
+    @staticmethod
+    def _matching_order(db, browser, summary):
+        return db.execute("SELECT o.* FROM review_sessions s JOIN review_orders o ON o.id = s.order_id WHERE s.browser = ? AND o.change_pct = ? AND o.over_budget = ? ORDER BY o.rowid DESC LIMIT 1", (browser, summary["change_pct"], summary["over_budget"])).fetchone()
+    def recover_browser(self, browser, summary):
+        with self.transaction() as db:
+            order = self._matching_order(db, browser, summary)
+            return self._order(db, order["id"]) if order else None
+
 
     def recover(self, key, summary=None, grant=None):
         with self.transaction() as db:
@@ -151,7 +193,7 @@ class ReviewStore:
                 raise ReviewError(409, "intent_conflict", "This checkout already has different terms.")
         return order
 
-    def create(self, summary, addresses, key=None, grant=None, *, single_checkout=False):
+    def create(self, summary, addresses, key=None, grant=None, *, single_checkout=False, browser=None):
         now = int(time.time())
         order_id = secrets.token_urlsafe(24)
         with self.transaction() as db:
@@ -159,6 +201,10 @@ class ReviewStore:
                 existing = self._recover(db, key, summary, grant)
                 if existing:
                     return existing
+            if browser:
+                existing = self._matching_order(db, browser, summary)
+                if existing and existing["state"] != "expired" and (existing["state"] != "awaiting_payment" or existing["expires_at"] > now):
+                    return self._order(db, existing["id"])
             if single_checkout or key:
                 active = db.execute("""SELECT 1 FROM review_orders WHERE
                     (state='awaiting_payment' AND expires_at>?) OR state IN
@@ -183,6 +229,8 @@ class ReviewStore:
             if key:
                 db.execute("INSERT INTO review_attempts VALUES (?,?,?,?,?,?,0)",
                            (key, order_id, *(grant or (None,) * 4)))
+            if browser:
+                db.execute("INSERT INTO review_sessions (browser, order_id) VALUES (?, ?)", (browser, order_id))
             return self._order(db, order_id)
 
     def current(self):
@@ -210,8 +258,7 @@ class ReviewStore:
 
     def provider_session(self, order_id):
         with self.transaction() as db:
-            row = db.execute("SELECT session_id FROM review_retries WHERE order_id=?", (order_id,)).fetchone()
-            return row[0] if row else order_id
+            return self._order(db, order_id)["request_key"]
 
     def authorize_retry(self, order_id, rejected_id, terms):
         now = int(time.time())
@@ -223,7 +270,7 @@ class ReviewStore:
             if db.execute("SELECT 1 FROM review_retries WHERE order_id=?", (order_id,)).fetchone():
                 raise ReviewError(409, "retry_used", "This invoice already had a recovery attempt.")
             session = secrets.token_urlsafe(24)
-            db.execute("INSERT INTO review_retries VALUES (?,?,?,?)", (order_id, rejected_id, session, now))
+            db.execute("INSERT INTO review_retries (order_id, previous_provider_id, request_key, authorized_cents, created_at) VALUES (?, ?, ?, ?, ?)", (order_id, rejected_id, session, terms[2], now))
             db.execute("""INSERT INTO review_attempts VALUES (?,?,?,?,?,?,0)
                           ON CONFLICT(order_id) DO UPDATE SET model=excluded.model,listing=excluded.listing,
                           cap=excluded.cap,deadline=excluded.deadline,revoked=0""",
@@ -251,7 +298,7 @@ class ReviewStore:
             db.execute("""UPDATE review_orders SET state='payment_exception' WHERE id=?
                        AND state IN ('awaiting_payment','payment_confirmed')""", (order_id,))
 
-    def confirm(self, order_id, *, txid, received_zats, address, network, verification="operator_verified"):
+    def confirm(self, order_id, *, txid, received_zats, address, network, verification="operator_verified", wallet_blocktime=None):
         if network != "testnet":
             raise ReviewError(400, "wrong_network", "Review payments must be on Testnet.")
         if not re.fullmatch(r"[0-9a-fA-F]{64}", txid):
@@ -270,7 +317,13 @@ class ReviewStore:
             existing = db.execute("SELECT 1 FROM review_orders WHERE txid = ?", (txid,)).fetchone()
             if existing is not None:
                 raise ReviewError(409, "reused_payment", "That transaction already belongs to a review order.")
-            if order["state"] != "awaiting_payment" or order["expires_at"] <= now:
+            if wallet_blocktime is None:
+                valid = order["state"] == "awaiting_payment" and now < order["expires_at"]
+            else:
+                valid = (order["state"] in {"awaiting_payment", "expired"}
+                         and order["created_at"] <= wallet_blocktime < order["expires_at"])
+                verification = "provider_confirmed"
+            if not valid:
                 raise ReviewError(400, "invalid_state", "This invoice is closed. Reconcile the payment manually.")
             db.execute("""
                 UPDATE review_orders SET state = 'payment_confirmed', verification = ?,
@@ -293,6 +346,23 @@ class ReviewStore:
             """, (int(time.time()), order_id)).rowcount
             return self._order(db, order_id), bool(changed)
 
+    def reserve_retry(self, order_id, previous_id, cap):
+        with self.transaction() as db:
+            now = int(time.time())
+            changed = db.execute("""
+                UPDATE review_orders SET state = 'generating', generation_started_at = ?,
+                    provider_order_id = NULL
+                WHERE id = ? AND state = 'failed' AND provider_order_id = ?
+                    AND txid IS NOT NULL AND received_zats = expected_zats AND verification IS NOT NULL
+            """, (now, order_id, previous_id)).rowcount
+            if not changed:
+                raise ReviewError(409, "retry_conflict", "Review the current attempt before authorizing a retry.")
+            db.execute("""
+                INSERT INTO review_retries (order_id, previous_provider_id, request_key, authorized_cents, created_at)
+                VALUES (?, ?, ?, ?, ?)
+            """, (order_id, previous_id, secrets.token_urlsafe(24), cap, now))
+            return self._order(db, order_id)
+
     def reconcile_if_stale(self, order_id):
         with self.transaction() as db:
             db.execute("""
@@ -302,8 +372,13 @@ class ReviewStore:
             """, (order_id, int(time.time()) - POST_GRACE))
             return self._order(db, order_id)
 
-    def record_provider_id(self, order_id, provider_id):
+    def record_provider_id(self, order_id, provider_id, *, request_key):
         with self.transaction() as db:
+            current = self._order(db, order_id)
+            if current["request_key"] != request_key:
+                return current
+            if db.execute("SELECT 1 FROM review_retries WHERE previous_provider_id = ?", (provider_id,)).fetchone():
+                raise ReviewError(409, "provider_conflict", "This provider order belongs to an earlier attempt.")
             try:
                 db.execute("""
                     UPDATE review_orders SET provider_order_id = ?
@@ -317,22 +392,32 @@ class ReviewStore:
                 raise ReviewError(409, "provider_conflict", "The provider order does not match the reservation.")
             return order
 
-    def mark_uncertain(self, order_id):
+    def mark_uncertain(self, order_id, *, request_key):
         with self.transaction() as db:
+            current = self._order(db, order_id)
+            if current["request_key"] != request_key:
+                return current
             db.execute("""
                 UPDATE review_orders SET state = 'needs_reconciliation'
                 WHERE id = ? AND state = 'generating'
             """, (order_id,))
             return self._order(db, order_id)
 
-    def finish(self, order_id, state, text=None, model=None, charged_cents=None, *, expected_provider=None):
+    def finish(self, order_id, state, text=None, model=None, charged_cents=None, *, expected_provider=None, request_key):
         with self.transaction() as db:
+            current = self._order(db, order_id)
+            if current["request_key"] != request_key:
+                return current
             db.execute("""
                 UPDATE review_orders SET state = ?, result_text = ?, model = ?, charged_cents = ?
                 WHERE id = ? AND state IN ('generating', 'needs_reconciliation')
                     AND provider_order_id IS NOT NULL AND (? IS NULL OR provider_order_id=?)
             """, (state, text, model, charged_cents, order_id, expected_provider, expected_provider))
             return self._order(db, order_id)
+
+    def list_orders(self):
+        with self.transaction() as db:
+            return db.execute("SELECT id, state FROM review_orders ORDER BY created_at DESC, rowid DESC").fetchall()
 
     def accounting(self):
         with self.transaction() as db:

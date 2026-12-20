@@ -3,6 +3,7 @@
 import os
 import tempfile
 import unittest
+from decimal import Decimal
 from pathlib import Path
 from unittest.mock import patch
 
@@ -73,6 +74,68 @@ class ReviewApiTests(unittest.TestCase):
                       address=store.read(order["id"])["service_address"], network="testnet")
         tick(store, self.provider)
         self.assertEqual(self.provider.posts, 0)
+    def test_invoices_require_available_inference_and_an_unused_address(self):
+        path = "/api/review/orders"
+        body = {"summary": SUMMARY, "consent": True}
+        with patch("service.app.configured_overpay", return_value=None):
+            self.assertEqual(self.client.post(path, json=body).status_code, 503)
+        with patch.object(self.provider, "preflight", side_effect=ProviderError()):
+            self.assertEqual(self.client.post(path, json=body).status_code, 502)
+
+        for _ in ADDRESSES:
+            self.client.cookies.clear()
+            self.assertEqual(self.client.post(path, json=body).status_code, 200)
+        self.client.cookies.clear()
+        self.assertFalse(self.client.get("/api/config").json()["payments_configured"])
+        self.assertEqual(self.client.post(path, json=body).status_code, 503)
+        self.assertEqual(self.provider.posts, 0)
+
+    def test_browser_resumes_original_order_without_another_invoice(self):
+        path = "/api/review/orders"
+        body = {"summary": SUMMARY, "consent": True}
+        self.client.get("/api/config")
+        original = self.client.post(path, json=body).json()
+        self.assertEqual(self.client.post(path, json=body).json(), original)
+        other = self.client.post(path, json={**body, "summary": {**SUMMARY, "change_pct": 6}}).json()
+        self.assertNotEqual(other["id"], original["id"])
+        store = configured_store()
+        store.confirm(original["id"], txid="d" * 64, received_zats=100000,
+                      address=ADDRESSES[0], network="testnet")
+        with patch("service.app.configured_overpay", return_value=None):
+            recovered = self.client.post(path, json=body).json()
+        self.assertEqual(recovered["id"], original["id"])
+        self.assertEqual(recovered["state"], "payment_confirmed")
+        self.assertIsNone(recovered["payment_uri"])
+        self.assertEqual(self.provider.posts, 0)
+        self.client.post(path + "/" + original["id"] + "/generate", json={})
+        for _ in range(2):
+            self.assertTrue(self.client.post(path, json=body).json()["result_available"])
+        self.assertEqual(self.provider.posts, 1)
+        self.client.cookies.clear()
+        self.assertEqual(self.client.post(path, json=body).status_code, 503)
+
+    def test_refresh_recovers_wallet_payment_without_placing_an_order(self):
+        created = self.client.post("/api/review/orders", json={"summary": SUMMARY, "consent": True}).json()
+        local = configured_store().read(created["id"])
+        txid = "c" * 64
+        note = {"address": local["service_address"], "amount": Decimal("0.001"), "pool": "sapling",
+                "change": False, "txid": txid, "confirmations": 2}
+        tx = {"txid": txid, "confirmations": 2, "blocktime": local["created_at"]}
+        path = "/api/review/orders/" + created["id"]
+        with patch.dict(os.environ, {"HUSHROLL_ZCASH_CLI": "offline-cli"}), patch(
+                "service.wallet_receipt.wallet_rpc", side_effect=[{"chain": "test"}, [note], tx]):
+            response = self.client.post(path + "/refresh", json={}).json()
+        self.assertEqual(response["id"], created["id"])
+        self.assertEqual(response["verification"], "provider_confirmed")
+        self.assertIsNone(response["payment_uri"])
+        self.assertEqual(self.provider.posts, 0)
+        self.assertEqual(self.client.post(path + "/generate", json={}).status_code, 503)
+        self.assertEqual(self.provider.posts, 0)
+        with patch.dict(os.environ, {"HUSHROLL_ZCASH_CLI": "offline-cli"}), patch(
+                "service.wallet_receipt.wallet_rpc", side_effect=[{"chain": "test"}, [note], tx]):
+            for _ in range(2):
+                self.assertEqual(self.client.post(path + "/generate", json={}).status_code, 200)
+        self.assertEqual(self.provider.posts, 1)
 
     def test_paid_review_through_real_routes(self):
         config = self.client.get("/api/config").json()

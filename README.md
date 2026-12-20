@@ -46,7 +46,13 @@ Start the local application from the repository root:
 .\.venv\Scripts\python.exe -m uvicorn service.app:app --host 127.0.0.1 --port 8000 --no-access-log
 ```
 
-On macOS or Linux, substitute `.venv/bin/python`. Open `http://127.0.0.1:8000/business/payroll`. The local health and capability endpoints are `/api/health` and `/api/config`.
+On macOS or Linux:
+
+```sh
+.venv/bin/python -m uvicorn service.app:app --host 127.0.0.1 --port 8000 --no-access-log
+```
+
+Open `http://127.0.0.1:8000/business/payroll`. The local health and capability endpoints are `/api/health` and `/api/config`.
 
 To preview the employer desk without Python packages, run `node dev-server.cjs` and open `http://127.0.0.1:4173/`. This preview serves local assets and disables paid reviews.
 
@@ -55,6 +61,7 @@ Use separate Zingo PC Testnet wallets for an employer and recipients. Prepare on
 The live payroll demo used **Testnet → Custom** with `https://testnet.fastz.cash:443`. See the [wallet runbook](docs/wallet.md) and the [recorded batch evidence](docs/STATUS.md). Use **Check receipts** after the recipients see their confirmed payment histories. The browser compares the entered values locally.
 
 The report flow requires a separate Testnet service wallet and an Overpay developer token. See [paid review setup](docs/review.md) for the address pool, local SQLite ledger, and operator commands. With the default configuration, the report screen previews the exact two-field summary and invoice creation stays disabled. When configured, the server checks the public Overpay listing before issuing an invoice. A local operator verifies the separate receipt before inference is available.
+The paid-review API issues a separate 0.001 TAZ Testnet invoice and stores the order in local SQLite. A local operator verifies the receipt in a dedicated Zingo wallet before the buyer can request an Overpay report. The employer desk previews the exact two-field summary before asking for consent. See the [paid review setup and operator commands](docs/review.md) for the address pool, catalog check and Overpay configuration. Unconfigured services return `503 not_configured`.
 
 Optional local saving remembers only the selection of built-in demo employees.
 
@@ -67,7 +74,7 @@ node smoke.cjs
 .\.venv\Scripts\python.exe -m unittest discover -s tests/backend
 ```
 
-GitHub Actions runs the same offline checks. See [verification status](docs/STATUS.md) and [live acceptance scenarios](docs/ACCEPTANCE.md).
+The GitHub Actions workflow runs the same offline checks without wallet or provider credentials. See [verification status](docs/STATUS.md) and [live acceptance scenarios](docs/ACCEPTANCE.md).
 
 ## Project Limitations
 

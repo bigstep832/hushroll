@@ -153,7 +153,7 @@ class ReviewFlowTests(unittest.TestCase):
         self.confirm(order)
         generate_report(self.store, order["id"], self.provider)
         refresh_report(self.store, order["id"], self.provider)
-        self.assertEqual(self.store.finish(order["id"], "failed")["state"], "completed")
+        self.assertEqual(self.store.finish(order["id"], "failed", request_key=order["id"])["state"], "completed")
         with self.store.transaction() as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM review_orders").fetchone()[0], 1)
 
@@ -184,9 +184,10 @@ class OverpayTests(unittest.TestCase):
     def test_paid_payload_is_capped_and_has_exact_summary(self):
         provider = Overpay("test-token", "test-listing", "openai/gpt-5-mini", 2)
         with patch.object(provider, "_request", return_value=PROVIDER_ORDER) as request:
-            provider.place({"id": "local-order", "txid": "private", "service_address": "private", **SUMMARY})
+            provider.place({"id": "local-order", "request_key": "attempt-2", "txid": "private", "service_address": "private", **SUMMARY})
         payload = request.call_args.kwargs["payload"]
         self.assertEqual(payload["authorization_cents"], 2)
+        self.assertEqual(payload["client_session_id"], "attempt-2")
         self.assertEqual(payload["pay"], "merchant_credits")
         self.assertEqual(payload["client_session_id"], request.call_args.kwargs["idempotency_key"])
         note = json.loads(payload["buyer_note"])

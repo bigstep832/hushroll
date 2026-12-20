@@ -20,7 +20,6 @@ mkdir -p "$HOME/.config/hushroll"
 export HUSHROLL_NETWORK=testnet HUSHROLL_PAYMENT_MODE=manual
 export HUSHROLL_DB_PATH="$HOME/.config/hushroll/reviews.db"
 export HUSHROLL_SERVICE_ADDRESSES_FILE="$HOME/.config/hushroll/service-addresses.txt"
-.venv/bin/python -m uvicorn service.app:app --host 127.0.0.1 --port 8000
 ```
 
 Before creating invoices, generate and verify distinct Testnet Unified
@@ -37,11 +36,15 @@ For a live run, first check the public Overpay listing and its
 authorization bounds. The starter uses listing
 `7d695e95-6c9c-5a26-a685-57fec7f8bfad` and Overpay's Python SDK docs use
 `openai/gpt-5-mini` as an example. Confirm both in the live catalog.
-Set `OVERPAY_LISTING_ID`, `OVERPAY_MODEL` and the explicitly approved maximum
-`OVERPAY_AUTHORIZATION_CENTS` in whole US cents. Check the public catalog before
-accepting payment:
+Set `OVERPAY_LISTING_ID`, `OVERPAY_MODEL` and `OVERPAY_AUTHORIZATION_CENTS`
+in whole US cents. The example below uses the catalog-tested 25-cent ceiling.
+Before enabling paid generation, confirm the ceiling with the account owner.
+Check the public catalog before accepting payment:
 
 ```sh
+export OVERPAY_LISTING_ID=7d695e95-6c9c-5a26-a685-57fec7f8bfad
+export OVERPAY_MODEL=openai/gpt-5-mini
+export OVERPAY_AUTHORIZATION_CENTS=25
 .venv/bin/python -m service.operator preflight
 ```
 
@@ -50,16 +53,19 @@ load the developer token from the local secret file into the server environment:
 
 ```sh
 OVERPAY_TOKEN="$(cat "$HOME/.config/hushroll/overpay.key")" \
-  .venv/bin/python -m uvicorn service.app:app --host 127.0.0.1 --port 8000
+  .venv/bin/python -m uvicorn service.app:app --host 127.0.0.1 --port 8000 --no-access-log
 ```
 
-Open `http://127.0.0.1:8000/`. Create an invoice from the review page after
-approving the exact two summary fields. The buyer signs the separate payment
-in Zingo. Use the operator commands from a terminal with
-`HUSHROLL_DB_PATH` set as above.
+Open `http://127.0.0.1:8000/`. Check that payments and inference are both
+configured on the review page. Payments show as available while the pool
+contains an unused address. The API checks the public listing before allocating
+an invoice and again before generation. If the first check fails, the address
+remains available and the buyer receives no payment request. Create an invoice after approving the exact
+two summary fields. The buyer signs the separate payment in Zingo. Use the
+operator commands from a terminal with `HUSHROLL_DB_PATH` set as above.
 
 ```sh
-.venv/bin/python -m service.operator invoice --order-id "$order_id"
+.venv/bin/python -m service.operator invoice --order-id="$order_id"
 ```
 
 Independently verify a confirmed incoming payment in the operator's own
@@ -67,7 +73,7 @@ Testnet wallet. Check the assigned address, 100,000 zats and actual txid.
 Use only a dedicated report payment. Then attest to the observed receipt:
 
 ```sh
-.venv/bin/python -m service.operator confirm --order-id "$order_id" \
+.venv/bin/python -m service.operator confirm --order-id="$order_id" \
   --txid "$verified_txid" --received-zats 100000 --address "$received_address" \
   --network testnet --attest-confirmed
 ```
@@ -114,15 +120,97 @@ node smoke.cjs
 - **CipherPay Testnet** — pending an authenticated real invoice and confirmed
   Testnet receipt with evidence of its exact address, amount and network. The
   manual operator flow is available for the demo.
-- **Overpay live** — pending network connectivity and approved spend. The
-  adapter uses the documented HTTP endpoint to set an explicit timeout,
-  authorization ceiling, idempotency key and recovery session label. The
-  Python SDK documentation was reviewed. SDK installation and live listing
-  verification are pending.
+- **Overpay live** — on December 20, 2026, the public catalog check verified
+  the inference listing with `openai/gpt-5-mini` and a 25 US cent authorization
+  ceiling. The adapter uses the documented HTTP endpoint to set an explicit
+  timeout, authorization ceiling, idempotency key and recovery session label. The
+  Python SDK documentation was reviewed. A paid order and an observed charge
+  are pending.
 - **Separate service payment** — pending an actual confirmed receipt in the
-  operator's Testnet wallet.
+  operator's Testnet wallet. The macOS checkout has an empty review ledger
+  and no configured invoice address pool. Add a fresh Unified Address from
+  the dedicated Testnet wallet before creating the first live invoice.
 
 References: [Overpay Orders](https://overpay.com/docs/reference/orders),
 [Overpay Objects](https://overpay.com/docs/reference/objects),
 [Overpay Python SDK](https://overpay.com/docs/sdks/python), and
 [CipherPay Testnet](https://testnet.cipherpay.app/en/docs).
+
+## Recover an existing paid order (#23)
+
+After a reload, open the review page in the same browser profile, verify the
+same two summary fields, consent and submit again. The API uses an opaque
+30-day HttpOnly cookie to recover the matching order from SQLite. A confirmed
+payment enables Generate. A completed report opens from storage. Resubmission
+does not authorize an Overpay purchase. The browser treats identical summaries
+as the same report even when different payrolls produce those values.
+
+For an expired invoice, verify the original receipt before requesting a new
+invoice. If cookies were cleared, the original order predates browser recovery,
+or the summary changed, use the operator commands below with the original ID.
+
+On the service machine, use the original SQLite database and run the following
+commands from the repository root. The first prints local order IDs and states.
+Select the original order. Recovery never allocates an invoice.
+
+```sh
+.venv/bin/python -m service.operator orders
+.venv/bin/python -m service.operator resume --order-id="$order_id"
+```
+
+For automatic receipt checks, configure `HUSHROLL_ZCASH_CLI` with the path to
+zcash-cli connected to a synced local Testnet zcashd wallet that can see the
+dedicated service addresses. This optional adapter reads the node's network,
+confirmed unspent shielded notes and wallet transaction metadata. Keep the
+service receipt unspent until verified. It requires one external note to the
+exact assigned address, the exact amount, and a confirmed block time within
+the invoice window. Missing evidence, ambiguous receipts or a clock discrepancy
+require operator review. Browser Refresh uses the same check. A Zingo PC-only
+installation continues to use the operator confirmation procedure above.
+See the [wallet RPC reference](https://zcash.github.io/rpc/z_listunspent.html).
+
+With the owner's explicit authorization for this order, for example up to 25
+US cents, the following command waits for payment, submits one generation and
+polls for delivery for up to five minutes:
+
+```sh
+.venv/bin/python -m service.operator resume --order-id="$order_id" --authorize-cents 25 --wait-seconds 300
+```
+
+Without the authorization flag, resume only reconciles and retrieves. The flag
+applies to this invocation. After interruption, a reserved order is reconciled
+by provider ID or session without a second paid request. A completed order
+prints its stored report. Wallet RPC and paid generation were tested offline
+with synthetic responses; live receipt and charge verification remain pending.
+
+### Retry a failed report without a new Testnet invoice
+
+Only the local operator can request another paid attempt. First inspect the
+existing invoice and check its failed provider ID against the Overpay order
+and credit history. A failed delivery may still have cost credits.
+
+```sh
+.venv/bin/python -m service.operator invoice --order-id="$order_id"
+```
+
+Obtain fresh permission from the credit owner for the configured model and
+spending limit. Set `failed_id` to the inspected provider ID and `limit` to
+the newly approved ceiling in US cents. This command can spend credits.
+
+```sh
+.venv/bin/python -m service.operator retry --order-id="$order_id" --failed-provider-id="$failed_id" --authorize-cents "$limit"
+```
+
+The operator command checks the failure again with Overpay and atomically
+reserves one attempt for that failed ID. The original invoice, receipt and
+summary remain attached to the order. SQLite records the previous provider
+ID, new session key, time and effective spending cap. A repeated command for
+the same failed ID cannot authorize another purchase. Use `resume` without
+an authorization flag to check delivery. An unknown outcome requires
+reconciliation. Browser Generate and ordinary resume never retry a failure.
+
+For wallet-confirmed orders, keep the original receipt unspent and the
+service wallet accessible until generation succeeds. Before each purchase
+the service checks the same confirmed Testnet note again. A missing,
+changed or ambiguous receipt blocks generation pending operator review.
+Manually verified receipts continue to rely on the operator's attestation.

@@ -1,10 +1,11 @@
-import sqlite3
 import re
+import secrets
+import sqlite3
 import os
 import time
 from pathlib import Path
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -14,7 +15,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from .overpay_review import ProviderError, configured_overpay
 from .wallet_network import network_status
 from .receipt_scan import scanner_path
-from .review_flow import generate_report, refresh_report
+from .review_flow import generate_report, refresh_report, verify_inference
 from .review_store import (
     FEE_ZATS as REVIEW_FEE_ZATS,
     ReviewError,
@@ -101,8 +102,18 @@ async def storage_error(_request, _exc):
     return error(503, "storage_unavailable", "Local review storage is temporarily unavailable.")
 
 
+def review_browser(request, response):
+    browser = request.cookies.get("hushroll_review", "")
+    if not re.fullmatch(r"[a-zA-Z0-9_-]{43}", browser):
+        browser = secrets.token_urlsafe(32)
+        response.set_cookie("hushroll_review", browser, path="/api", httponly=True,
+                            samesite="strict", max_age=30 * 86400)
+    return browser
+
+
 @app.get("/api/config")
-def config():
+def config(request: Request, response: Response):
+    review_browser(request, response)
     store_configured = database_path() is not None
     provider = configured_overpay() if store_configured else None
     mode = os.environ.get("HUSHROLL_PAYMENT_MODE", "manual")
@@ -111,7 +122,7 @@ def config():
         "payment_mode": mode,
         "report_fee_zats": REVIEW_FEE_ZATS,
         "inference_configured": store_configured and configured_overpay() is not None,
-        "payments_configured": store_configured and bool(address_pool()) and (mode == "manual" or scanner_path() is not None),
+        "payments_configured": store_configured and configured_store().has_unused_address(address_pool()) and (mode == "manual" or scanner_path() is not None),
     }
     if provider and getattr(provider, "model", None):
         result.update(model=provider.model, listing_id=provider.listing_id, max_charge_cents=provider.cap_cents)
@@ -119,10 +130,11 @@ def config():
 
 
 @app.post("/api/review/orders")
-def create_order(body: ReviewOrderRequest, request: Request):
+def create_order(body: ReviewOrderRequest, request: Request, response: Response):
     if not body.consent:
         return error(400, "consent_required", "Approve sharing the review summary first.")
     store = configured_store()
+    browser = review_browser(request, response)
     key = request.headers.get("Idempotency-Key")
     if key is not None and not re.fullmatch(r"[A-Za-z0-9_-]{24,128}", key):
         return error(400, "invalid_key", "Use a random checkout identifier.")
@@ -134,6 +146,12 @@ def create_order(body: ReviewOrderRequest, request: Request):
         previous = store.recover(key, body.summary.model_dump(), grant)
         if previous:
             return public_order(store.read(previous["id"]))
+    existing = store.recover_browser(browser, body.summary.model_dump())
+    if existing:
+        existing = refresh_report(store, existing["id"], configured_overpay())
+        if existing["state"] != "expired":
+            return public_order(existing)
+
     addresses = address_pool()
     provider = configured_overpay()
     if not addresses or provider is None or (os.getenv("HUSHROLL_PAYMENT_MODE") == "wallet_scan" and scanner_path() is None):
@@ -146,7 +164,7 @@ def create_order(body: ReviewOrderRequest, request: Request):
         provider.preflight()
     except ProviderError:
         return error(503, "provider_unavailable", "Overpay could not verify the report listing. No invoice was issued.")
-    return public_order(store.create(body.summary.model_dump(), addresses, key, grant, single_checkout=True))
+    return public_order(store.create(body.summary.model_dump(), addresses, key, grant, single_checkout=True, browser=browser))
 
 
 @app.get("/api/review/current")

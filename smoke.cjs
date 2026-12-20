@@ -259,6 +259,33 @@ test('formatting and address helpers', () => {
   assert.equal(ui.shortId('1234567890abcdefghij'), '12345678…ghij');
 });
 
+test('date formatting, alert semantics and demo CSV export are honest', () => {
+  const formatted = ui.formatDateTime('2026-12-20T00:00:00Z');
+  assert.match(formatted, /Dec (19|20), 2026/);
+  assert.equal(formatted.includes('T00:00:00Z'), false, 'raw ISO timestamp is not shown');
+  assert.equal(ui.formatDateTime('not-a-date'), 'not-a-date');
+  assert.equal(ui.formatDateTime(''), '—');
+
+  const state = ui.createInitialState({ route: '/business/transactions' });
+  const calc = ui.computePayroll(state);
+  const csv = ui.buildPayrollCsv(state, calc);
+  assert.ok(csv.startsWith('employee,email,position,salary_kzt,amount_taz,quote_kzt_per_taz,testnet_address,status,source\r\n'));
+  assert.ok(csv.includes('Alex Morgan,alex.morgan@example.test,Developer,400000,1.33333333,300000,'));
+  assert.ok(csv.includes('SYNTHETIC DEMO'));
+  assert.equal(/Confirmed|verified/i.test(csv), false, 'CSV carries no verified status');
+  state.employees[0].name = 'Alex, "A"';
+  const quoted = ui.buildPayrollCsv(state, ui.computePayroll(state));
+  assert.ok(quoted.includes('"Alex, ""A"""'), 'CSV cells are escaped');
+
+  const tx = ui.renderApp(state);
+  assert.ok(tx.includes('Export synthetic payroll (CSV)'));
+  assert.ok(tx.includes('Demo · Synthetic only'));
+  assert.ok(tx.includes('data-action="export-payroll-csv"'));
+  const ctrl = ui.createController({ initialRoute: '/business/transactions', storage: fakeStorage() });
+  assert.equal(ctrl.exportPayrollCsv(), false, 'graceful when download APIs are unavailable in Node');
+  assert.match(ctrl.getState().toast.message, /not available in this browser/i);
+});
+
 /* ---------- 4. Rendering all routes with honest states ---------- */
 
 test('all routes render, include Testnet indicator, never raw-insert user data', () => {
@@ -309,6 +336,8 @@ test('payroll page shows validation errors for invalid rows', () => {
   assert.ok(html.includes('must be a Zcash Testnet unified address'));
   assert.ok(html.includes('Needs attention'));
   assert.ok(html.includes('data-action="open-review" disabled'));
+  assert.ok(html.includes('role="alert" aria-live="assertive"'), 'payroll errors are announced');
+  assert.match(html, /class="field-error" role="alert">Address for Alex Morgan must be/);
 });
 
 test('transactions and personal pages never fabricate real history or balances', () => {
@@ -479,7 +508,11 @@ test('local drafts are opt-in, persist only synthetic payroll data, and reset cl
   assert.equal(storage.data['hushroll.desk.optin.v1'], '1');
   const raw = storage.data['hushroll.desk.draft.v2'];
   assert.deepEqual(Object.keys(JSON.parse(raw)).sort(), ['savedAt', 'selection']);
+  assert.equal(JSON.parse(raw).selection.length, 3);
   assert.deepEqual(JSON.parse(raw).selection, [false, true, true]);
+  const savedPage = ui.renderApp(c.getState());
+  assert.match(savedPage, /Last saved locally: [A-Z][a-z]{2} \d{1,2}, \d{4}/);
+  assert.equal(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(savedPage), false, 'draft timestamp is formatted, not raw ISO');
 
   // A fresh controller restores the opted-in draft
   c = ui.createController({ initialRoute: '/business/payroll', storage });
@@ -544,6 +577,9 @@ test('AI flow: order -> refresh confirmed -> generate once -> free result retrie
   page = ui.renderApp(st);
   assert.ok(page.includes('Awaiting payment'));
   assert.ok(page.includes('No payment link yet'));
+  assert.ok(page.includes('role="status" aria-live="polite"'), 'service notice is polite status');
+  assert.equal(page.includes('2026-12-20T00:00:00Z'), false, 'raw ISO expires_at is not rendered');
+  assert.match(page, /Expires: Dec (19|20), 2026/);
   assert.equal(page.includes('data-action="generate-report"'), false, 'generate is hidden before payment confirmation');
 
   // generate before confirmation is refused client-side without a request
@@ -595,6 +631,7 @@ test('AI flow: 503 / unavailable service shows honest integration-pending error'
   let page = ui.renderApp(c.getState());
   assert.ok(page.includes('Local review service not available'));
   assert.ok(page.includes('Review service not configured.'));
+  assert.ok(page.includes('role="status" aria-live="polite"'), 'unavailable notice is announced politely');
   c.setConsent(true);
   await c.createOrder();
   const st = c.getState();
@@ -602,6 +639,7 @@ test('AI flow: 503 / unavailable service shows honest integration-pending error'
   assert.match(st.ai.error, /Review service not configured/i);
   page = ui.renderApp(st);
   assert.ok(page.includes('Review service not configured.'));
+  assert.ok(page.includes('role="alert" aria-live="assertive"'), 'AI order errors are announced');
   assert.equal(st.ai.busy, '');
 });
 
