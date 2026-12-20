@@ -33,6 +33,72 @@
   var DRAFT_KEY = 'hushroll.desk.draft.v2';
   var OPTIN_KEY = 'hushroll.desk.optin.v1';
   var TESTNET_UA_RE = /^utest1[qpzry9x8gf2tvdw0s3jn54khce6mua7l]{60,450}$/;
+  var ACTIVE_ORDER_KEY = 'hushroll.desk.active_order.v1';
+
+  /* ---------- Consent / summary tracking ---------- */
+  var lastConsentSummary = null; // stores the exact JSON string the checkbox is bound to
+
+  /* ---------- Active-order persistence ---------- */
+  function restoreActiveOrder() {
+  var raw = safeGet(ACTIVE_ORDER_KEY);
+  if (!raw) return null;
+  try {
+  var parsed = JSON.parse(raw);
+  if (parsed && typeof parsed === 'object' && typeof parsed.id === 'string' && parsed.id.length >= 8) {
+  return parsed;
+  }
+  } catch (err) { /* ignore */ }
+  return null;
+  }
+
+  function persistActiveOrder(order) {
+  if (!order || !order.id) return;
+  safeSet(ACTIVE_ORDER_KEY, JSON.stringify({ id: order.id, created_at: order.created_at || new Date().toISOString() }));
+  }
+
+  function clearActiveOrder() {
+  safeRemove(ACTIVE_ORDER_KEY);
+  }
+
+  /* ---------- Service-health tracking ---------- */
+  var serviceHealth = { ready: false, error: '' };
+
+  function updateServiceHealth(cfg) {
+  if (cfg && cfg.available) {
+  serviceHealth.ready = true;
+  serviceHealth.error = '';
+  } else if (cfg && cfg.error) {
+  serviceHealth.ready = false;
+  serviceHealth.error = cfg.error;
+  } else {
+  serviceHealth.ready = false;
+  serviceHealth.error = 'Review service offline';
+  }
+  }
+
+  function setServiceHealthOffline(reason) {
+  serviceHealth.ready = false;
+  serviceHealth.error = reason || 'Review service offline';
+  var statusEl = document.querySelector('[role="status"][aria-live="polite"]');
+  if (statusEl) statusEl.textContent = reason || 'Review service offline';
+  }
+
+  /* ---------- Helpers for consent-change detection and active-order restore ---------- */
+  function getActiveOrderId() {
+  var raw = safeGet(ACTIVE_ORDER_KEY);
+  if (!raw) return null;
+  try {
+  var parsed = JSON.parse(raw);
+  if (parsed && typeof parsed === 'object' && typeof parsed.id === 'string' && parsed.id.length >= 8) {
+  return parsed.id;
+  }
+  } catch (err) { /* ignore */ }
+  return null;
+  }
+
+  function hasActiveOrder() {
+  return getActiveOrderId() !== null;
+  }
   var EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
   var SYNTHETIC_RE = /^utest1q{40,}/;
 
