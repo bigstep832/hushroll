@@ -52,7 +52,9 @@ To preview the employer desk without Python packages, run `node dev-server.cjs` 
 
 Use separate Zingo PC Testnet wallets for an employer and recipients. Prepare one request, open **Wallet → Pay URI** in Zingo PC, and compare the review screen with the payroll. Approve directly in the wallet after verifying the network, shielded route, amounts and fee. Verify individual receipts in the recipient wallets. A separate request is a fallback only after the employer confirms the batch was never broadcast.
 
-The paid-review API currently reports both capabilities as disabled and returns `503 not_configured` for order operations. The employer desk can preview the exact two-field summary before asking for consent. Optional local saving remembers only the selection of built-in demo employees.
+The paid-review API issues a separate 0.001 TAZ Testnet invoice and stores the order in local SQLite. A local operator verifies the receipt in a dedicated Zingo wallet before the buyer can request an Overpay report. The employer desk previews the exact two-field summary before asking for consent. See the [paid review setup and operator commands](docs/review.md) for the address pool, catalog check and Overpay configuration. Unconfigured services return `503 not_configured`.
+
+Optional local saving remembers only the selection of built-in demo employees.
 
 ## Testing
 
@@ -63,7 +65,7 @@ node smoke.cjs
 .\.venv\Scripts\python.exe -m unittest discover -s tests/backend
 ```
 
-GitHub Actions runs the same offline checks. See [verification status](docs/STATUS.md) and [live acceptance scenarios](docs/ACCEPTANCE.md).
+The GitHub Actions workflow runs the same offline checks without wallet or provider credentials. See [verification status](docs/STATUS.md) and [live acceptance scenarios](docs/ACCEPTANCE.md).
 
 ## Project Limitations
 

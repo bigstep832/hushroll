@@ -20,7 +20,6 @@ mkdir -p "$HOME/.config/hushroll"
 export HUSHROLL_NETWORK=testnet HUSHROLL_PAYMENT_MODE=manual
 export HUSHROLL_DB_PATH="$HOME/.config/hushroll/reviews.db"
 export HUSHROLL_SERVICE_ADDRESSES_FILE="$HOME/.config/hushroll/service-addresses.txt"
-.venv/bin/python -m uvicorn service.app:app --host 127.0.0.1 --port 8000
 ```
 
 Before creating invoices, generate and verify distinct Testnet Unified
@@ -50,13 +49,13 @@ load the developer token from the local secret file into the server environment:
 
 ```sh
 OVERPAY_TOKEN="$(cat "$HOME/.config/hushroll/overpay.key")" \
-  .venv/bin/python -m uvicorn service.app:app --host 127.0.0.1 --port 8000
+  .venv/bin/python -m uvicorn service.app:app --host 127.0.0.1 --port 8000 --no-access-log
 ```
 
-Open `http://127.0.0.1:8000/`. Create an invoice from the review page after
-approving the exact two summary fields. The buyer signs the separate payment
-in Zingo. Use the operator commands from a terminal with
-`HUSHROLL_DB_PATH` set as above.
+Open `http://127.0.0.1:8000/`. Check that payments and inference are both
+configured on the review page. Create an invoice after approving the exact
+two summary fields. The buyer signs the separate payment in Zingo. Use the
+operator commands from a terminal with `HUSHROLL_DB_PATH` set as above.
 
 ```sh
 .venv/bin/python -m service.operator invoice --order-id "$order_id"
@@ -114,11 +113,12 @@ node smoke.cjs
 - **CipherPay Testnet** — pending an authenticated real invoice and confirmed
   Testnet receipt with evidence of its exact address, amount and network. The
   manual operator flow is available for the demo.
-- **Overpay live** — pending network connectivity and approved spend. The
+- **Overpay live** — the public catalog check on December 20, 2026 was blocked
+  by DNS resolution in the development environment. The
   adapter uses the documented HTTP endpoint to set an explicit timeout,
   authorization ceiling, idempotency key and recovery session label. The
-  Python SDK documentation was reviewed. SDK installation and live listing
-  verification are pending.
+  Python SDK documentation was reviewed. Live listing verification, a paid
+  order and an observed charge are pending.
 - **Separate service payment** — pending an actual confirmed receipt in the
   operator's Testnet wallet.
 
