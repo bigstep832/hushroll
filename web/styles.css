@@ -444,3 +444,4 @@ select.input option { background: var(--surface); color: var(--text); }
   }
   .btn:hover, .feature-item:hover, .choice-card:hover { transform: none; }
 }
+.btn[hidden] { display: none; }

@@ -1,6 +1,8 @@
 import re
 import secrets
 import sqlite3
+import os
+import time
 from pathlib import Path
 
 from fastapi import FastAPI, Request, Response
@@ -10,7 +12,9 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from .overpay_review import configured_overpay
+from .overpay_review import ProviderError, configured_overpay
+from .wallet_network import network_status
+from .receipt_scan import scanner_path
 from .review_flow import generate_report, refresh_report, verify_inference
 from .review_store import (
     FEE_ZATS as REVIEW_FEE_ZATS,
@@ -27,6 +31,7 @@ ORIGIN = "http://127.0.0.1:8000"
 WEB_ROOT = Path(__file__).resolve().parents[1] / "web"
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+app.get("/api/wallet/network")(network_status)
 
 
 def error(status, code, message):
@@ -61,10 +66,20 @@ class ReviewSummary(BaseModel):
     over_budget: StrictBool
 
 
+class GenerationConsent(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    model: str = Field(min_length=1, max_length=128)
+    listing_id: str = Field(min_length=1, max_length=128)
+    max_charge_cents: StrictInt = Field(gt=0)
+    fee_zats: StrictInt
+    expires_at: StrictInt
+
+
 class ReviewOrderRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     summary: ReviewSummary
     consent: StrictBool
+    auto_generate: GenerationConsent | None = None
 
 
 class EmptyRequest(BaseModel):
@@ -100,13 +115,18 @@ def review_browser(request, response):
 def config(request: Request, response: Response):
     review_browser(request, response)
     store_configured = database_path() is not None
-    return {
+    provider = configured_overpay() if store_configured else None
+    mode = os.environ.get("HUSHROLL_PAYMENT_MODE", "manual")
+    result = {
         "network": "testnet",
-        "payment_mode": "manual",
+        "payment_mode": mode,
         "report_fee_zats": REVIEW_FEE_ZATS,
         "inference_configured": store_configured and configured_overpay() is not None,
-        "payments_configured": store_configured and configured_store().has_unused_address(address_pool()),
+        "payments_configured": store_configured and configured_store().has_unused_address(address_pool()) and (mode == "manual" or scanner_path() is not None),
     }
+    if provider and getattr(provider, "model", None):
+        result.update(model=provider.model, listing_id=provider.listing_id, max_charge_cents=provider.cap_cents)
+    return result
 
 
 @app.post("/api/review/orders")
@@ -115,18 +135,49 @@ def create_order(body: ReviewOrderRequest, request: Request, response: Response)
         return error(400, "consent_required", "Approve sharing the review summary first.")
     store = configured_store()
     browser = review_browser(request, response)
-    summary = body.summary.model_dump()
-    addresses = address_pool()
-    available = store.has_unused_address(addresses)
-    existing = store.recover(browser, summary)
+    key = request.headers.get("Idempotency-Key")
+    if key is not None and not re.fullmatch(r"[A-Za-z0-9_-]{24,128}", key):
+        return error(400, "invalid_key", "Use a random checkout identifier.")
+    auth = body.auto_generate
+    if auth and auth.fee_zats != REVIEW_FEE_ZATS:
+        return error(409, "authorization_mismatch", "The report fee differs from this authorization.")
+    grant = (auth.model, auth.listing_id, auth.max_charge_cents, auth.expires_at) if auth else None
+    if key:
+        previous = store.recover(key, body.summary.model_dump(), grant)
+        if previous:
+            return public_order(store.read(previous["id"]))
+    existing = store.recover_browser(browser, body.summary.model_dump())
     if existing:
         existing = refresh_report(store, existing["id"], configured_overpay())
         if existing["state"] != "expired":
             return public_order(existing)
-    if not available:
-        raise unavailable("No unused Testnet service addresses are available.")
-    verify_inference(configured_overpay())
-    return public_order(store.create(summary, addresses, browser))
+
+    addresses = address_pool()
+    provider = configured_overpay()
+    if not addresses or provider is None or (os.getenv("HUSHROLL_PAYMENT_MODE") == "wallet_scan" and scanner_path() is None):
+        raise unavailable("The Testnet service wallet and Overpay must be configured before requesting payment.")
+    if auth and (not key or auth.fee_zats != REVIEW_FEE_ZATS or
+                 not int(time.time()) < auth.expires_at <= int(time.time()) + 1800 or
+                 grant[:3] != (provider.model, provider.listing_id, provider.cap_cents)):
+        return error(409, "authorization_mismatch", "The authorized terms do not match this checkout.")
+    try:
+        provider.preflight()
+    except ProviderError:
+        return error(503, "provider_unavailable", "Overpay could not verify the report listing. No invoice was issued.")
+    return public_order(store.create(body.summary.model_dump(), addresses, key, grant, single_checkout=True, browser=browser))
+
+
+@app.get("/api/review/current")
+def current_order():
+    order = configured_store().current()
+    if order is None:
+        return error(404, "no_checkout", "No review orders yet.")
+    return public_order(order)
+
+
+@app.post("/api/review/orders/{order_id}/revoke")
+def revoke(order_id: str, body: EmptyRequest):
+    return public_order(configured_store().revoke(order_id))
 
 
 @app.get("/api/review/orders/{order_id}")

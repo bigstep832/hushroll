@@ -2,7 +2,6 @@
 
 import json
 import os
-import sqlite3
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
@@ -155,7 +154,7 @@ class ReviewFlowTests(unittest.TestCase):
         generate_report(self.store, order["id"], self.provider)
         refresh_report(self.store, order["id"], self.provider)
         self.assertEqual(self.store.finish(order["id"], "failed", request_key=order["id"])["state"], "completed")
-        with sqlite3.connect(self.path) as db:
+        with self.store.transaction() as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM review_orders").fetchone()[0], 1)
 
 

@@ -1,5 +1,7 @@
 # Team handoff prompts
 
+**После завершения текущих задач** переходите к [инструкциям по автоматизации](automation/README.md). Ветки и команды ниже относятся к первому этапу. Для следующего этапа используйте базу `feat/automation` и свою карточку — [bigstep832](automation/bigstep832.md), [Rakhichhh](automation/Rakhichhh.md), [aruzhanbay17-byte](automation/aruzhanbay17-byte.md).
+
 Each person uses their own clone and GitHub account. Paste the assigned prompt into a coding assistant from the clone root. Keep tokens and real payroll data out of assistants. Branch names and file ownership follow AGENTS.md.
 
 | Participant | GitHub account | Role | Branch |

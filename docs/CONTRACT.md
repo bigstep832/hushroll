@@ -1,5 +1,15 @@
 # Hushroll · MVP interfaces v1
 
+### Report automation extensions
+
+The single-user loopback service supports `GET /api/review/current`. It returns the active order, otherwise the most recent order, 404 for an empty store, or 409 when older data contains multiple active orders. Never infer payment from the existence of an order.
+
+Clients may send a random 24–128 character base64url `Idempotency-Key` header when creating an invoice. Reusing a key with identical terms recovers its invoice. Changing terms or opening a second active checkout returns 409. Recovery is available without spending credits.
+
+Optional `auto_generate` fields are `model`, `listing_id`, `max_charge_cents`, `fee_zats` and `expires_at` (Unix seconds, at most 30 minutes ahead). Show the exact two-field summary, model, fee, deadline and ceiling and obtain separate explicit consent for one call. Quote model, listing and cap from configured service config. The new fields are local order metadata and never enter the inference prompt. Legacy consent does not enable background generation. Revoke using `POST /api/review/orders/{id}/revoke` with an empty JSON object before reservation. An expired or revoked authorization cannot trigger inference.
+
+In `wallet_scan` mode the worker may return `wallet_verified` or `payment_exception`. The latter blocks further payment on that checkout and requires reconciliation. An empty or timed-out scan is never positive evidence. See [worker setup](review-worker.md).
+
 Use this contract in all three feature branches. Coordinate any breaking change with the lead in a separate PR. Everything runs on Zcash Testnet with synthetic data. The integrated product is a local employer demo. It is not a bank or custody service.
 
 ## Browser boundary

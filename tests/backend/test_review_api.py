@@ -37,17 +37,54 @@ class ReviewApiTests(unittest.TestCase):
         self.client = TestClient(app, base_url=ORIGIN, headers={"Origin": ORIGIN})
         self.addCleanup(self.client.close)
 
+    def test_unconfigured_or_unverified_provider_does_not_issue_invoice(self):
+        body = {"summary": SUMMARY, "consent": True}
+        with patch("service.app.configured_overpay", return_value=None):
+            response = self.client.post("/api/review/orders", json=body)
+            self.assertEqual(response.status_code, 503)
+            self.assertEqual(response.json()["error"]["code"], "not_configured")
+        with patch.object(self.provider, "preflight", side_effect=ProviderError):
+            response = self.client.post("/api/review/orders", json=body)
+            self.assertEqual(response.status_code, 503)
+            self.assertEqual(response.json()["error"]["code"], "provider_unavailable")
+        self.assertEqual(configured_store().accounting(), [])
+        self.assertEqual(self.provider.posts, 0)
+
+    def test_restore_keyed_invoice_and_revoke_background_consent(self):
+        import time
+        from service.review_worker import tick
+        self.provider.model = "offline-model"
+        self.provider.listing_id = "offline-listing"
+        self.provider.cap_cents = 2
+        opts = {"model": self.provider.model, "listing_id": self.provider.listing_id,
+                "fee_zats": 100000, "max_charge_cents": 2, "expires_at": int(time.time()) + 600}
+        body = {"summary": SUMMARY, "consent": True, "auto_generate": opts}
+        headers = {"Idempotency-Key": "x" * 32}
+        self.assertEqual(self.client.get("/api/review/current").status_code, 404)
+        response = self.client.post("/api/review/orders", headers=headers, json=body)
+        self.assertEqual(response.status_code, 200)
+        order = response.json()
+        with patch("service.app.configured_overpay", return_value=None):
+            self.assertEqual(self.client.post("/api/review/orders", headers=headers, json=body).json(), order)
+        self.assertEqual(self.client.get("/api/review/current").json(), order)
+        self.assertEqual(self.client.post("/api/review/orders", headers=headers, json={**body, "summary":{**SUMMARY,"change_pct":10}}).status_code, 409)
+        self.assertEqual(self.client.post("/api/review/orders/" + order["id"] + "/revoke", json={}).status_code, 200)
+        store = configured_store()
+        store.confirm(order["id"], txid="c"*64, received_zats=100000,
+                      address=store.read(order["id"])["service_address"], network="testnet")
+        tick(store, self.provider)
+        self.assertEqual(self.provider.posts, 0)
     def test_invoices_require_available_inference_and_an_unused_address(self):
         path = "/api/review/orders"
         body = {"summary": SUMMARY, "consent": True}
         with patch("service.app.configured_overpay", return_value=None):
             self.assertEqual(self.client.post(path, json=body).status_code, 503)
         with patch.object(self.provider, "preflight", side_effect=ProviderError()):
-            self.assertEqual(self.client.post(path, json=body).status_code, 502)
+            self.assertEqual(self.client.post(path, json=body).status_code, 503)
 
-        for _ in ADDRESSES:
-            self.client.cookies.clear()
-            self.assertEqual(self.client.post(path, json=body).status_code, 200)
+        with patch("service.review_store.time.time", return_value=1):
+            for _ in ADDRESSES:
+                configured_store().create(SUMMARY, ADDRESSES)
         self.client.cookies.clear()
         self.assertFalse(self.client.get("/api/config").json()["payments_configured"])
         self.assertEqual(self.client.post(path, json=body).status_code, 503)
@@ -59,8 +96,8 @@ class ReviewApiTests(unittest.TestCase):
         self.client.get("/api/config")
         original = self.client.post(path, json=body).json()
         self.assertEqual(self.client.post(path, json=body).json(), original)
-        other = self.client.post(path, json={**body, "summary": {**SUMMARY, "change_pct": 6}}).json()
-        self.assertNotEqual(other["id"], original["id"])
+        other = self.client.post(path, json={**body, "summary": {**SUMMARY, "change_pct": 6}})
+        self.assertEqual(other.status_code, 409)
         store = configured_store()
         store.confirm(original["id"], txid="d" * 64, received_zats=100000,
                       address=ADDRESSES[0], network="testnet")
@@ -75,7 +112,9 @@ class ReviewApiTests(unittest.TestCase):
             self.assertTrue(self.client.post(path, json=body).json()["result_available"])
         self.assertEqual(self.provider.posts, 1)
         self.client.cookies.clear()
-        self.assertEqual(self.client.post(path, json=body).status_code, 503)
+        new_order = self.client.post(path, json=body)
+        self.assertEqual(new_order.status_code, 200)
+        self.assertNotEqual(new_order.json()["id"], original["id"])
 
     def test_refresh_recovers_wallet_payment_without_placing_an_order(self):
         created = self.client.post("/api/review/orders", json={"summary": SUMMARY, "consent": True}).json()

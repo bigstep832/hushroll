@@ -13,7 +13,7 @@ def apply_provider_order(store, order, provider_order):
     result = interpret_order(provider_order)
     if result is None:
         return store.read(order_id)
-    return store.finish(order_id, *result, request_key=order["request_key"])
+    return store.finish(order_id, *result, expected_provider=provider_id(provider_order), request_key=order["request_key"])
 
 
 def verify_inference(provider):
@@ -25,15 +25,21 @@ def verify_inference(provider):
         raise ReviewError(502, "provider_unavailable", "The Overpay listing could not be verified.") from None
 
 
-def generate_report(store, order_id, provider):
+def generate_report(store, order_id, provider, *, automated=False):
     order = store.read(order_id)
     if order["state"] in ACTIVE | {"completed", "failed"}:
         return store.reconcile_if_stale(order_id)
     if order["state"] != "payment_confirmed":
         raise ReviewError(400, "payment_required", "Confirmed service payment required.")
-    verify_inference(provider)
+    if provider is None:
+        raise unavailable("Overpay inference is not configured.")
+    try:
+        provider.preflight()
+    except ProviderError:
+        raise ReviewError(502, "provider_unavailable", "The Overpay listing could not be verified.") from None
     reconcile_receipt(store, order)
-    order, reserved = store.reserve(order_id)
+    terms = (provider.model, provider.listing_id, provider.cap_cents) if automated else None
+    order, reserved = store.reserve(order_id, terms)
     if not reserved:
         return order
 
@@ -61,7 +67,7 @@ def retry_failed(store, order_id, provider, previous_id, authorized_cents):
 def submit_reserved(store, order, provider):
     order_id = order["id"]
     try:
-        paid = provider.place(order)
+        paid = provider.place({**dict(order), "id": store.provider_session(order_id)})
         store.record_provider_id(order_id, provider_id(paid), request_key=order["request_key"])
         return apply_provider_order(store, order, paid)
     except (ProviderError, ReviewError):
@@ -80,7 +86,7 @@ def refresh_report(store, order_id, provider):
         return order
     try:
         if identifier is None:
-            identifier = provider.find(order["request_key"])
+            identifier = provider.find(store.provider_session(order_id))
             if identifier is None:
                 return store.read(order_id)
             store.record_provider_id(order_id, identifier, request_key=order["request_key"])

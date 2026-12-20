@@ -58,6 +58,9 @@ To preview the employer desk without Python packages, run `node dev-server.cjs` 
 
 Use separate Zingo PC Testnet wallets for an employer and recipients. Prepare one request, open **Wallet → Pay URI** in Zingo PC, and compare the review screen with the payroll. Approve directly in the wallet after verifying the network, shielded route, amounts and fee. Verify individual receipts in the recipient wallets. A separate request is a fallback only after the employer confirms the batch was never broadcast.
 
+The live payroll demo used **Testnet → Custom** with `https://testnet.fastz.cash:443`. See the [wallet runbook](docs/wallet.md) and the [recorded batch evidence](docs/STATUS.md). Use **Check receipts** after the recipients see their confirmed payment histories. The browser compares the entered values locally.
+
+The report flow requires a separate Testnet service wallet and an Overpay developer token. See [paid review setup](docs/review.md) for the address pool, local SQLite ledger, and operator commands. With the default configuration, the report screen previews the exact two-field summary and invoice creation stays disabled. When configured, the server checks the public Overpay listing before issuing an invoice. A local operator verifies the separate receipt before inference is available.
 The paid-review API issues a separate 0.001 TAZ Testnet invoice and stores the order in local SQLite. A local operator verifies the receipt in a dedicated Zingo wallet before the buyer can request an Overpay report. The employer desk previews the exact two-field summary before asking for consent. See the [paid review setup and operator commands](docs/review.md) for the address pool, catalog check and Overpay configuration. Unconfigured services return `503 not_configured`.
 
 Optional local saving remembers only the selection of built-in demo employees.
@@ -77,4 +80,6 @@ The GitHub Actions workflow runs the same offline checks without wallet or provi
 
 This is a single-user local Testnet demo. The manual exchange quote is illustrative. Address screening in the browser checks format; Zingo verifies the actual address and route. ZIP-321 text contains recipient addresses and amounts, so keep it local, clear it from the clipboard after use and keep it out of recordings.
 
-The current status file tracks actual wallet and provider evidence. The project uses an AI-generated ChatGPT/Codex starter and subsequent Codex-assisted development. FastAPI and Uvicorn are web dependencies. Zingo PC is an external wallet. Add confirmed contributor names and final attribution before submission.
+The separate Testnet report payment was verified through the operator flow. The first live Overpay order ended without a usable report. See [verification status](docs/STATUS.md) for the evidence to date.
+
+The project uses an AI-generated ChatGPT/Codex starter and subsequent Codex-assisted development. The team built the employer interface, wallet handoff, local receipt matching, and separate report flow. FastAPI and Uvicorn run the local service. Zingo PC is an external wallet.
