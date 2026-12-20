@@ -878,6 +878,10 @@
   }
 
   function renderReviewModal(state, calc) {
+    function localTimeIn(minutes) {
+      var date = new Date(Date.now() + minutes * 60000);
+      return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+    }
     var snapshot = state.payroll.review;
     var status = payrollStatusInfo(state, calc);
     if (!snapshot) {
@@ -918,9 +922,20 @@
 
       (anySynthetic ? alertBox('warn', '<strong>Placeholder demo addresses detected.</strong> Replace them with real Testnet unified addresses from your own wallet before approving in Zingo PC. The request below is for UI demonstration only until you do.') : '') +
 
+      '<details class="steps-box"><summary>Plan a scheduled payout</summary>' +
+      '<form id="schedule-draft"><p>Prepare an unsigned draft on this device. Times use your device time zone. Automatic sending is unavailable.</p>' +
+      '<label class="field">Start time<input class="input" required type="datetime-local" name="opens" value="' + localTimeIn(15) + '"></label>' +
+      '<label class="field">Closing time<input class="input" required type="datetime-local" name="closes" value="' + localTimeIn(30) + '"></label>' +
+      '<label class="field">Maximum network fee (TAZ)<input class="input" required name="fee" inputmode="decimal" value="0.00005"></label>' +
+      '<button class="btn btn--ghost" type="submit">Check payout plan</button> ' +
+      '<button class="btn btn--ghost" hidden type="button" data-action="download-plan">Download unsigned draft</button>' +
+      '<p role="status" data-plan-result></p></form></details>' +
+
       '<div class="table-wrap"><table class="data-table"><thead><tr><th>#</th><th>Recipient</th><th>Amount</th><th>Testnet address</th></tr></thead><tbody>' + rowsHtml + '</tbody></table></div>' +
 
       '<div class="steps-box"><h3 class="card__title">How to pay privately with Zingo PC</h3>' +
+      '<button type="button" class="btn btn--ghost" data-action="check-network">Check Custom servers</button>' +
+      '<p data-network-result role="status"></p>' +
       '<ol class="steps-list">' +
       '<li>Copy the ZIP-321 request below. It stays on this device and contains recipient addresses and amounts.</li>' +
       '<li>In Zingo PC, select <strong>Testnet → Custom</strong> and use <code>https://testnet.fastz.cash:443</code> for the demo. Clear old recipients from Send, then open <strong>Wallet → Pay URI</strong> and paste the request once.</li>' +
@@ -938,6 +953,7 @@
       '<button type="button" class="btn btn--ghost" data-action="close-modal">Close</button>' +
       (canCheckReceipts(state.payroll) ? '<button type="button" class="btn btn--ghost" data-action="open-receipts">Check receipts</button>' : '') +
       '<button type="button" class="btn btn--primary" data-action="copy-batch" data-focus-key="copy-batch">' + icon('copy') + (status.key === 'awaiting_signature' ? 'Copy request again' : 'Copy ZIP-321 request') + '</button>' +
+      '<button type="button" class="btn btn--ghost" data-action="open-zingo"' + (anySynthetic ? ' disabled' : '') + '>Review now in Zingo</button>' +
       '</div>' +
       fallbackBox;
 
@@ -1580,6 +1596,21 @@
           return false;
         }
       },
+      openWallet: function (launch) {
+        var review = state.payroll.review;
+        if (!review || state.payroll.receiptsMatched || review.recipients.some(function (r) { return isSyntheticAddress(r.address); })) return false;
+        try {
+          launch(review.batchRequest(computePayroll(state).rows, state.rate));
+          state.payroll.status = 'awaiting_signature';
+          notify('info', 'Review the batch in Zingo. If it did not open, use Copy ZIP-321 request.');
+          emit();
+          return true;
+        } catch (err) {
+          notify('danger', 'Wallet handoff unavailable. Use Copy ZIP-321 request.');
+          emit();
+          return false;
+        }
+      },
       copyBatch: function () {
         if (state.payroll.receiptsMatched) return Promise.resolve(false);
         var calc = computePayroll(state);
@@ -1948,6 +1979,34 @@
       if (win && typeof win.scrollTo === 'function') win.scrollTo(0, 0);
     }
 
+    function checkPlan(form, download) {
+      var result = form.querySelector('[data-plan-result]');
+      var save = form.querySelector('[data-action="download-plan"]');
+      try {
+        var current = controller.getState();
+        var review = current.payroll.review;
+        var draft = review.scheduleDraft(computePayroll(current).rows, current.rate,
+          form.elements.opens.value, form.elements.closes.value, form.elements.fee.value);
+        draft.demo_addresses = review.recipients.some(function (r) { return isSyntheticAddress(r.address); });
+        result.textContent = (draft.demo_addresses ? 'Demo addresses. ' : '') +
+          draft.outputs.length + ' recipients. Maximum debit ' + draft.max_debit_taz +
+          ' TAZ. Window (UTC) ' + draft.opens_at + ' to ' + draft.closes_at +
+          '. Draft only. Download includes private recipient addresses and amounts.';
+        save.hidden = false;
+        if (download) {
+          var link = doc.createElement('a');
+          var url = URL.createObjectURL(new Blob([JSON.stringify(draft, null, 2)], {type: 'application/json'}));
+          link.href = url;
+          link.download = 'hushroll-unsigned-testnet-draft.json';
+          link.click();
+          win.setTimeout(function () { URL.revokeObjectURL(url); }, 2000);
+        }
+      } catch (err) {
+        save.hidden = true;
+        result.textContent = err instanceof Error ? err.message : 'Review the payroll and try again.';
+      }
+    }
+
     if (root && root.addEventListener) {
       root.addEventListener('click', function (e) {
         var target = e.target;
@@ -1976,6 +2035,23 @@
           case 'delete-employee': controller.askDeleteEmployee(el.getAttribute('data-id')); break;
           case 'confirm-delete': controller.confirmDeleteEmployee(el.getAttribute('data-id')); break;
           case 'open-review': controller.openReview(); break;
+          case 'check-network': {
+            var output = root.querySelector('[data-network-result]');
+            output.textContent = 'Checking both Testnet servers…';
+            el.disabled = true;
+            win.fetch('/api/wallet/network', {cache: 'no-store'}).then(function (response) {
+              if (!response.ok) throw new Error();
+              return response.json();
+            }).then(function (data) {
+              output.textContent = data.servers.map(function (s) {
+                return s.server + ' — ' + (s.status === 'testnet' ? 'Testnet block ' + s.height : s.status);
+              }).join(' · ') + '. Checked ' + new Date(data.checked_at).toLocaleTimeString() + '.';
+            }).catch(function () { output.textContent = 'Network check unavailable.'; })
+              .finally(function () { el.disabled = false; });
+            break;
+          }
+          case 'open-zingo': controller.openWallet(function (uri) { win.location.assign(uri); }); break;
+          case 'download-plan': checkPlan(el.form, true); break;
           case 'copy-batch': controller.copyBatch(); break;
           case 'open-receipts': controller.openReceiptCheck(); break;
           case 'prepare-fallback': controller.prepareFallback(); break;
@@ -2017,6 +2093,10 @@
 
       root.addEventListener('input', function (e) {
         var el = e.target;
+        if (el.form && el.form.id === 'schedule-draft') {
+          el.form.querySelector('[data-plan-result]').textContent = '';
+          el.form.querySelector('[data-action="download-plan"]').hidden = true;
+        }
         if (!el || !el.getAttribute) return;
         var modalField = el.getAttribute('data-modal-field');
         if (modalField) { controller.setModalField(modalField, el.value); return; }
@@ -2026,6 +2106,11 @@
       });
 
       root.addEventListener('submit', function (e) {
+        if (e.target && e.target.id === 'schedule-draft') {
+          e.preventDefault();
+          checkPlan(e.target, false);
+          return;
+        }
         if (e.target && e.target.id === 'receipt-form') {
           e.preventDefault();
           var form = new FormData(e.target);

@@ -33,6 +33,10 @@ Record timestamp, Testnet, installed wallet version, recipient count, fee and re
 Offline tests cover amounts, indexed request fields, the single payment fallback format, rounding, limits, immutable snapshots, edits after review and rejection of fallback without explicit confirmation. Tests use synthetic format strings. Wallet decoding, route review, signing, broadcast and recipient confirmation are pending.
 ## Scheduled payroll journal
 
+In Payroll, open **Review & Pay All → Plan a scheduled payout**. Check the local time window and fee cap, then download the unsigned JSON if needed. The download contains individual amounts and addresses. Keep it on the employer device. Demo recipients are marked in the file. The cap applies to the draft. A separate immediate handoff to Zingo requires checking the wallet's actual fee.
+
+**Check Custom servers** reads public chain names and heights using the fixed Testnet endpoints and the [lightwalletd protocol](https://github.com/zcash/lightwallet-protocol/blob/main/walletrpc/service.proto). Results are cached for 15 seconds. These heights describe the servers. The employer still checks local wallet sync in Zingo.
+
 Run the offline unit checks from the repository root with `python -m unittest payroll_executor.test_reservations payroll_executor.test_proposal`.
 
 `payroll_executor/reservations.py` provides a local SQLite journal for the dedicated wallet process. Use one journal per employer wallet, outside the repository, with restrictive filesystem permissions. The wallet must generate a fresh random approval tag for each approved instruction and bind it in its own protected store to the exact outputs, Testnet, fee cap and execution window. The journal holds opaque IDs and state, plus the TXID after submission.
