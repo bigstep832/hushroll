@@ -113,12 +113,12 @@ node smoke.cjs
 - **CipherPay Testnet** — pending an authenticated real invoice and confirmed
   Testnet receipt with evidence of its exact address, amount and network. The
   manual operator flow is available for the demo.
-- **Overpay live** — the public catalog check on December 20, 2026 was blocked
-  by DNS resolution in the development environment. The
-  adapter uses the documented HTTP endpoint to set an explicit timeout,
-  authorization ceiling, idempotency key and recovery session label. The
-  Python SDK documentation was reviewed. Live listing verification, a paid
-  order and an observed charge are pending.
+- **Overpay live** — on December 20, 2026, the public catalog check verified
+  the inference listing with `openai/gpt-5-mini` and a 25 US cent authorization
+  ceiling. The adapter uses the documented HTTP endpoint to set an explicit
+  timeout, authorization ceiling, idempotency key and recovery session label. The
+  Python SDK documentation was reviewed. A paid order and an observed charge
+  are pending.
 - **Separate service payment** — pending an actual confirmed receipt in the
   operator's Testnet wallet.
 
