@@ -31,3 +31,10 @@ Record timestamp, Testnet, installed wallet version, recipient count, fee and re
 ## Current evidence
 
 Offline tests cover amounts, indexed request fields, the single payment fallback format, rounding, limits, immutable snapshots, edits after review and rejection of fallback without explicit confirmation. Tests use synthetic format strings. Wallet decoding, route review, signing, broadcast and recipient confirmation are pending.
+## Scheduled payroll journal
+
+Run the offline unit checks from the repository root with `python -m unittest payroll_executor.test_reservations`.
+
+`payroll_executor/reservations.py` provides a local SQLite journal for the dedicated wallet process. Use one journal per employer wallet, outside the repository, with restrictive filesystem permissions. The wallet must generate a fresh random approval tag for each approved instruction and bind it in its own protected store to the exact outputs, Testnet, fee cap and execution window. The journal holds opaque IDs and state, plus the TXID after submission.
+
+The wallet process must hold exclusive access to the wallet, verify the proposal against the approved instruction, and claim a run before attempting submission. On recovery, while holding that same lock, move an unfinished attempt to `needs_reconciliation` and inspect wallet history. The journal provides no signing, scheduling service, provider connection or chain confirmation. Keep automation unavailable until the wallet adapter is verified.
