@@ -1,7 +1,9 @@
+import re
+import secrets
 import sqlite3
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -85,8 +87,18 @@ async def storage_error(_request, _exc):
     return error(503, "storage_unavailable", "Local review storage is temporarily unavailable.")
 
 
+def review_browser(request, response):
+    browser = request.cookies.get("hushroll_review", "")
+    if not re.fullmatch(r"[a-zA-Z0-9_-]{43}", browser):
+        browser = secrets.token_urlsafe(32)
+        response.set_cookie("hushroll_review", browser, path="/api", httponly=True,
+                            samesite="strict", max_age=30 * 86400)
+    return browser
+
+
 @app.get("/api/config")
-def config():
+def config(request: Request, response: Response):
+    review_browser(request, response)
     store_configured = database_path() is not None
     return {
         "network": "testnet",
@@ -98,15 +110,23 @@ def config():
 
 
 @app.post("/api/review/orders")
-def create_order(body: ReviewOrderRequest):
+def create_order(body: ReviewOrderRequest, request: Request, response: Response):
     if not body.consent:
         return error(400, "consent_required", "Approve sharing the review summary first.")
     store = configured_store()
+    browser = review_browser(request, response)
+    summary = body.summary.model_dump()
     addresses = address_pool()
-    if not store.has_unused_address(addresses):
+    available = store.has_unused_address(addresses)
+    existing = store.recover(browser, summary)
+    if existing:
+        existing = refresh_report(store, existing["id"], configured_overpay())
+        if existing["state"] != "expired":
+            return public_order(existing)
+    if not available:
         raise unavailable("No unused Testnet service addresses are available.")
     verify_inference(configured_overpay())
-    return public_order(store.create(body.summary.model_dump(), addresses))
+    return public_order(store.create(summary, addresses, browser))
 
 
 @app.get("/api/review/orders/{order_id}")

@@ -138,6 +138,17 @@ References: [Overpay Orders](https://overpay.com/docs/reference/orders),
 
 ## Recover an existing paid order (#23)
 
+After a reload, open the review page in the same browser profile, verify the
+same two summary fields, consent and submit again. The API uses an opaque
+30-day HttpOnly cookie to recover the matching order from SQLite. A confirmed
+payment enables Generate. A completed report opens from storage. Resubmission
+does not authorize an Overpay purchase. The browser treats identical summaries
+as the same report even when different payrolls produce those values.
+
+For an expired invoice, verify the original receipt before requesting a new
+invoice. If cookies were cleared, the original order predates browser recovery,
+or the summary changed, use the operator commands below with the original ID.
+
 On the service machine, use the original SQLite database and run the following
 commands from the repository root. The first prints local order IDs and states.
 Select the original order. Recovery never allocates an invoice.

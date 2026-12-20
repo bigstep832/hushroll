@@ -46,10 +46,36 @@ class ReviewApiTests(unittest.TestCase):
             self.assertEqual(self.client.post(path, json=body).status_code, 502)
 
         for _ in ADDRESSES:
+            self.client.cookies.clear()
             self.assertEqual(self.client.post(path, json=body).status_code, 200)
+        self.client.cookies.clear()
         self.assertFalse(self.client.get("/api/config").json()["payments_configured"])
         self.assertEqual(self.client.post(path, json=body).status_code, 503)
         self.assertEqual(self.provider.posts, 0)
+
+    def test_browser_resumes_original_order_without_another_invoice(self):
+        path = "/api/review/orders"
+        body = {"summary": SUMMARY, "consent": True}
+        self.client.get("/api/config")
+        original = self.client.post(path, json=body).json()
+        self.assertEqual(self.client.post(path, json=body).json(), original)
+        other = self.client.post(path, json={**body, "summary": {**SUMMARY, "change_pct": 6}}).json()
+        self.assertNotEqual(other["id"], original["id"])
+        store = configured_store()
+        store.confirm(original["id"], txid="d" * 64, received_zats=100000,
+                      address=ADDRESSES[0], network="testnet")
+        with patch("service.app.configured_overpay", return_value=None):
+            recovered = self.client.post(path, json=body).json()
+        self.assertEqual(recovered["id"], original["id"])
+        self.assertEqual(recovered["state"], "payment_confirmed")
+        self.assertIsNone(recovered["payment_uri"])
+        self.assertEqual(self.provider.posts, 0)
+        self.client.post(path + "/" + original["id"] + "/generate", json={})
+        for _ in range(2):
+            self.assertTrue(self.client.post(path, json=body).json()["result_available"])
+        self.assertEqual(self.provider.posts, 1)
+        self.client.cookies.clear()
+        self.assertEqual(self.client.post(path, json=body).status_code, 503)
 
     def test_refresh_recovers_wallet_payment_without_placing_an_order(self):
         created = self.client.post("/api/review/orders", json={"summary": SUMMARY, "consent": True}).json()

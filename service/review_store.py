@@ -117,6 +117,12 @@ class ReviewStore:
                         result_text TEXT, model TEXT, charged_cents TEXT
                     )
                 """)
+                db.execute("""
+                    CREATE TABLE IF NOT EXISTS review_sessions (
+                        browser TEXT NOT NULL, order_id TEXT PRIMARY KEY REFERENCES review_orders(id)
+                    )
+                """)
+                db.execute("CREATE INDEX IF NOT EXISTS review_browser ON review_sessions(browser)")
                 db.execute("BEGIN IMMEDIATE")
                 yield db
         finally:
@@ -140,10 +146,28 @@ class ReviewStore:
         with self.transaction() as db:
             return self._unused_address(db, addresses) is not None
 
-    def create(self, summary, addresses):
+    @staticmethod
+    def _matching_order(db, browser, summary):
+        return db.execute("""
+            SELECT o.* FROM review_sessions s JOIN review_orders o ON o.id = s.order_id
+            WHERE s.browser = ? AND o.change_pct = ? AND o.over_budget = ?
+            ORDER BY o.rowid DESC LIMIT 1
+        """, (browser, summary["change_pct"], summary["over_budget"])).fetchone()
+
+    def recover(self, browser, summary):
+        with self.transaction() as db:
+            order = self._matching_order(db, browser, summary)
+        return self.read(order["id"]) if order else None
+
+    def create(self, summary, addresses, browser=None):
         now = int(time.time())
         order_id = secrets.token_urlsafe(24)
         with self.transaction() as db:
+            # A concurrent request may have allocated the invoice during preflight.
+            if browser:
+                existing = self._matching_order(db, browser, summary)
+                if existing and existing["state"] != "expired":
+                    return existing
             address = self._unused_address(db, addresses)
             if address is None:
                 raise unavailable("No unused Testnet service addresses are available.")
@@ -152,6 +176,8 @@ class ReviewStore:
                 (id, created_at, expires_at, state, expected_zats, service_address, change_pct, over_budget)
                 VALUES (?, ?, ?, 'awaiting_payment', ?, ?, ?, ?)
             """, (order_id, now, now + ORDER_LIFETIME, FEE_ZATS, address, summary["change_pct"], summary["over_budget"]))
+            if browser:
+                db.execute("INSERT INTO review_sessions (browser, order_id) VALUES (?, ?)", (browser, order_id))
             return self._order(db, order_id)
 
     def read(self, order_id):

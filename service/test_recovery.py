@@ -2,6 +2,7 @@
 
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal
 from pathlib import Path
 from unittest.mock import patch
@@ -38,6 +39,16 @@ class RecoveryTests(unittest.TestCase):
 
     def resume(self, cap=None):
         return resume_order(ReviewStore(self.path), self.order["id"], self.provider, cap, 0)
+
+    def test_concurrent_retries_get_the_same_last_address(self):
+        def allocate(_):
+            return ReviewStore(self.path).create(SUMMARY, ADDRESSES, browser="same-browser")["id"]
+
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            ids = list(pool.map(allocate, range(4)))
+        self.assertEqual(len(set(ids)), 1)
+        self.assertEqual(self.store.recover("same-browser", SUMMARY)["id"], ids[0])
+        self.assertIsNone(self.store.recover("other-browser", SUMMARY))
 
     def test_recover_after_expiry_and_restart(self):
         with patch("service.review_store.time.time", return_value=self.order["expires_at"] + 1):
