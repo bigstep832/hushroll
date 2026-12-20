@@ -84,7 +84,7 @@ class AutomationTests(unittest.TestCase):
         order = self.create()
         self.receive(order)
         tick(self.store, self.provider)
-        self.store.finish(order["id"], "failed")
+        self.store.finish(order["id"], "failed", request_key=order["id"])
         self.store.authorize_retry(order["id"], "provider-order-1", self.grant[:3])
         self.assertNotEqual(self.store.provider_session(order["id"]), order["id"])
         self.assertEqual(self.store.current()["txid"], "a"*64)

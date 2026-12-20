@@ -80,11 +80,11 @@ class ReviewApiTests(unittest.TestCase):
         with patch("service.app.configured_overpay", return_value=None):
             self.assertEqual(self.client.post(path, json=body).status_code, 503)
         with patch.object(self.provider, "preflight", side_effect=ProviderError()):
-            self.assertEqual(self.client.post(path, json=body).status_code, 502)
+            self.assertEqual(self.client.post(path, json=body).status_code, 503)
 
-        for _ in ADDRESSES:
-            self.client.cookies.clear()
-            self.assertEqual(self.client.post(path, json=body).status_code, 200)
+        with patch("service.review_store.time.time", return_value=1):
+            for _ in ADDRESSES:
+                configured_store().create(SUMMARY, ADDRESSES)
         self.client.cookies.clear()
         self.assertFalse(self.client.get("/api/config").json()["payments_configured"])
         self.assertEqual(self.client.post(path, json=body).status_code, 503)
@@ -96,8 +96,8 @@ class ReviewApiTests(unittest.TestCase):
         self.client.get("/api/config")
         original = self.client.post(path, json=body).json()
         self.assertEqual(self.client.post(path, json=body).json(), original)
-        other = self.client.post(path, json={**body, "summary": {**SUMMARY, "change_pct": 6}}).json()
-        self.assertNotEqual(other["id"], original["id"])
+        other = self.client.post(path, json={**body, "summary": {**SUMMARY, "change_pct": 6}})
+        self.assertEqual(other.status_code, 409)
         store = configured_store()
         store.confirm(original["id"], txid="d" * 64, received_zats=100000,
                       address=ADDRESSES[0], network="testnet")
