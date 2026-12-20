@@ -56,4 +56,14 @@ Copy-Item -LiteralPath payroll_executor/zingolib/inspect.rs -Destination ../zing
 cargo +stable check --locked --manifest-path ../zingolib-source/Cargo.toml -p zingolib --example hushroll_inspect --features runtime-sapling-params
 ```
 
+For a live, read-only integration check, take the current height from **Check Custom servers** and pass it as the last argument. Run once with `fastz` and once with `rocks`. For example:
+
+```powershell
+cargo +stable run --locked --manifest-path ../zingolib-source/Cargo.toml -p zingolib --example hushroll_inspect --features runtime-sapling-params -- fastz 4765579
+```
+
+On Windows, run the build from an x64 Visual Studio 2022 Developer PowerShell if multiple Visual Studio toolchains are installed.
+
+The probe creates a fresh wallet in a temporary directory, syncs it from the selected Testnet indexer and asks Zingolib for a read-only proposal preview. Success requires a completed sync and an explicit insufficient-funds result. This tests the live wallet connection and the empty-wallet rejection. A funded wallet is required to evaluate a successful proposal. The probe does not expose a seed, read an existing wallet, or sign a transaction.
+
 At this revision, Zingolib can calculate a stored proposal and transmit a calculated transaction separately. This could avoid unattended access to a signing key for a short execution window. Expiry depends on height and consensus branch. Holding a signed transaction is spending authority for that transaction, so this path needs separate lifecycle and cancellation checks before it can be used.
