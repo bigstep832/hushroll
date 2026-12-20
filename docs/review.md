@@ -135,3 +135,39 @@ References: [Overpay Orders](https://overpay.com/docs/reference/orders),
 [Overpay Objects](https://overpay.com/docs/reference/objects),
 [Overpay Python SDK](https://overpay.com/docs/sdks/python), and
 [CipherPay Testnet](https://testnet.cipherpay.app/en/docs).
+
+## Recover an existing paid order (#23)
+
+On the service machine, use the original SQLite database and run the following
+commands from the repository root. The first prints local order IDs and states.
+Select the original order. Recovery never allocates an invoice.
+
+```sh
+.venv/bin/python -m service.operator orders
+.venv/bin/python -m service.operator resume --order-id="$order_id"
+```
+
+For automatic receipt checks, configure `HUSHROLL_ZCASH_CLI` with the path to
+zcash-cli connected to a synced local Testnet zcashd wallet that can see the
+dedicated service addresses. This optional adapter reads the node's network,
+confirmed unspent shielded notes and wallet transaction metadata. Keep the
+service receipt unspent until verified. It requires one external note to the
+exact assigned address, the exact amount, and a confirmed block time within
+the invoice window. Missing evidence, ambiguous receipts or a clock discrepancy
+require operator review. Browser Refresh uses the same check. A Zingo PC-only
+installation continues to use the operator confirmation procedure above.
+See the [wallet RPC reference](https://zcash.github.io/rpc/z_listunspent.html).
+
+With the owner's explicit authorization for this order, for example up to 25
+US cents, the following command waits for payment, submits one generation and
+polls for delivery for up to five minutes:
+
+```sh
+.venv/bin/python -m service.operator resume --order-id="$order_id" --authorize-cents 25 --wait-seconds 300
+```
+
+Without the authorization flag, resume only reconciles and retrieves. The flag
+applies to this invocation. After interruption, a reserved order is reconciled
+by provider ID or session without a second paid request. A completed order
+prints its stored report. Wallet RPC and paid generation were tested offline
+with synthetic responses; live receipt and charge verification remain pending.

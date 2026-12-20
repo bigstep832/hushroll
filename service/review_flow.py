@@ -3,6 +3,8 @@
 from .overpay_review import ProviderError, interpret_order, provider_id
 from .review_store import ReviewError, unavailable
 
+from .wallet_receipt import reconcile_receipt
+
 ACTIVE = {"generating", "needs_reconciliation"}
 
 
@@ -42,6 +44,9 @@ def generate_report(store, order_id, provider):
 
 
 def refresh_report(store, order_id, provider):
+    order = store.read(order_id)
+    if order["state"] in {"awaiting_payment", "expired"}:
+        return reconcile_receipt(store, order)
     order = store.reconcile_if_stale(order_id)
     if provider is None or order["state"] not in ACTIVE:
         return store.read(order_id)

@@ -3,6 +3,7 @@
 import os
 import tempfile
 import unittest
+from decimal import Decimal
 from pathlib import Path
 from unittest.mock import patch
 
@@ -49,6 +50,25 @@ class ReviewApiTests(unittest.TestCase):
         self.assertFalse(self.client.get("/api/config").json()["payments_configured"])
         self.assertEqual(self.client.post(path, json=body).status_code, 503)
         self.assertEqual(self.provider.posts, 0)
+
+    def test_refresh_recovers_wallet_payment_without_placing_an_order(self):
+        created = self.client.post("/api/review/orders", json={"summary": SUMMARY, "consent": True}).json()
+        local = configured_store().read(created["id"])
+        txid = "c" * 64
+        note = {"address": local["service_address"], "amount": Decimal("0.001"), "pool": "sapling",
+                "change": False, "txid": txid, "confirmations": 2}
+        tx = {"txid": txid, "confirmations": 2, "blocktime": local["created_at"]}
+        path = "/api/review/orders/" + created["id"]
+        with patch.dict(os.environ, {"HUSHROLL_ZCASH_CLI": "offline-cli"}), patch(
+                "service.wallet_receipt.wallet_rpc", side_effect=[{"chain": "test"}, [note], tx]):
+            response = self.client.post(path + "/refresh", json={}).json()
+        self.assertEqual(response["id"], created["id"])
+        self.assertEqual(response["verification"], "provider_confirmed")
+        self.assertIsNone(response["payment_uri"])
+        self.assertEqual(self.provider.posts, 0)
+        for _ in range(2):
+            self.assertEqual(self.client.post(path + "/generate", json={}).status_code, 200)
+        self.assertEqual(self.provider.posts, 1)
 
     def test_paid_review_through_real_routes(self):
         config = self.client.get("/api/config").json()

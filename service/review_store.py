@@ -82,7 +82,9 @@ def public_order(order):
         "checkout_url": None,
         "verification": order["verification"],
         "expires_at": datetime.fromtimestamp(order["expires_at"], timezone.utc).isoformat(),
-        "message": MESSAGES[state],
+        "message": ("Testnet receipt verified in the service wallet."
+                    if state == "payment_confirmed" and order["verification"] == "provider_confirmed"
+                    else MESSAGES[state]),
         "result_available": state == "completed",
     }
 
@@ -161,7 +163,7 @@ class ReviewStore:
             """, (order_id, now))
             return self._order(db, order_id)
 
-    def confirm(self, order_id, *, txid, received_zats, address, network):
+    def confirm(self, order_id, *, txid, received_zats, address, network, wallet_blocktime=None):
         if network != "testnet":
             raise ReviewError(400, "wrong_network", "Review payments must be on Testnet.")
         if not re.fullmatch(r"[0-9a-fA-F]{64}", txid):
@@ -180,13 +182,20 @@ class ReviewStore:
             existing = db.execute("SELECT 1 FROM review_orders WHERE txid = ?", (txid,)).fetchone()
             if existing is not None:
                 raise ReviewError(409, "reused_payment", "That transaction already belongs to a review order.")
-            if order["state"] != "awaiting_payment" or order["expires_at"] <= now:
+            if wallet_blocktime is None:
+                valid = order["state"] == "awaiting_payment" and now < order["expires_at"]
+                verification = "operator_verified"
+            else:
+                valid = (order["state"] in {"awaiting_payment", "expired"}
+                         and order["created_at"] <= wallet_blocktime < order["expires_at"])
+                verification = "provider_confirmed"
+            if not valid:
                 raise ReviewError(400, "invalid_state", "This invoice is closed. Reconcile the payment manually.")
             db.execute("""
-                UPDATE review_orders SET state = 'payment_confirmed', verification = 'operator_verified',
+                UPDATE review_orders SET state = 'payment_confirmed', verification = ?,
                     txid = ?, received_zats = ?, confirmed_at = ?
                 WHERE id = ?
-            """, (txid, received_zats, now, order_id))
+            """, (verification, txid, received_zats, now, order_id))
             return self._order(db, order_id)
 
     def reserve(self, order_id):
@@ -237,6 +246,10 @@ class ReviewStore:
                     AND provider_order_id IS NOT NULL
             """, (state, text, model, charged_cents, order_id))
             return self._order(db, order_id)
+
+    def list_orders(self):
+        with self.transaction() as db:
+            return db.execute("SELECT id, state FROM review_orders ORDER BY created_at DESC, rowid DESC").fetchall()
 
     def accounting(self):
         with self.transaction() as db:
