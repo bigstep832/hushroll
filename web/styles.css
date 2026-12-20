@@ -346,6 +346,14 @@ select.input option { background: var(--surface); color: var(--text); }
 .summary-cell small { font-size: 12px; line-height: 1.4; }
 .steps-box { background: var(--bg-elevated); border: 1px solid var(--border-soft); border-radius: var(--radius-sm); padding: 14px 16px; margin: 14px 0; }
 .steps-list { margin: 8px 0 0; padding-left: 20px; display: grid; gap: 6px; color: #cbd3de; font-size: 13.5px; }
+.payout-flow { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; padding: 14px 0; border-block: 1px solid var(--border); }
+.payout-flow ol { flex: 1 1 600px; display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px 20px; margin: 0; padding: 0; list-style: none; }
+.payout-flow li { padding-inline-start: 12px; border-inline-start: 2px solid var(--border); }
+.payout-flow li[aria-current="step"] { border-inline-start-color: var(--accent); }
+.payout-flow li strong, .payout-flow li span { display: block; }
+.payout-flow li span { color: var(--muted); font-size: 13px; }
+.receipt-row { min-width: 0; display: grid; gap: 10px; margin: 16px 0; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.receipt-row legend { padding-inline: 6px; font-weight: 650; }
 .fallback-box { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--border-soft); display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
 .single-list { list-style: none; padding: 0; margin: 4px 0 0; width: 100%; display: grid; gap: 8px; }
 .single-list li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 11px; border-radius: var(--radius-sm); border: 1px solid var(--border-soft); background: var(--bg-elevated); }

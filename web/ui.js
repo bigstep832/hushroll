@@ -237,7 +237,7 @@
       rateInput: String(DEFAULT_RATE),
       nextEmployeeSeq: 4,
       payroll: {
-        status: 'draft', review: null, fallbackConfirmed: false, singles: [], manualUri: null, copyError: ''
+        status: 'draft', review: null, fallbackConfirmed: false, singles: [], manualUri: null, copyError: '', receiptsMatched: false
       },
       modal: null,
       toast: null,
@@ -400,8 +400,11 @@
   }
 
   function payrollStatusInfo(state, calc) {
+    if (state.payroll.receiptsMatched) {
+      return { key: 'receipts_matched', label: 'Receipts matched locally', tone: 'lime', detail: 'The amounts and transaction ID match the receipt details you entered from Zingo.' };
+    }
     if (state.payroll.status === 'awaiting_signature' && state.payroll.review) {
-      return { key: 'awaiting_signature', label: 'Awaiting signature', tone: 'warn', detail: 'Wallet request prepared. Approve and sign it in Zingo PC — Hushroll cannot confirm the payment until the wallet or operator verifies it.' };
+      return { key: 'awaiting_signature', label: 'Wallet handoff', tone: 'warn', detail: 'Approve the request in Zingo. Check each recipient’s wallet history once they see the payment.' };
     }
     if (calc.valid) {
       return { key: 'ready', label: 'Ready', tone: 'lime', detail: 'All selected rows pass validation. Review the exact amounts before preparing the wallet request.' };
@@ -414,6 +417,22 @@
 
   function summaryJson(summary) {
     return '{"change_pct":' + summary.change_pct + ',"over_budget":' + (summary.over_budget ? 'true' : 'false') + '}';
+  }
+
+  function canCheckReceipts(payroll) {
+    return payroll.review && payroll.status === 'awaiting_signature' &&
+      !payroll.fallbackConfirmed && !payroll.singles.length && !payroll.receiptsMatched;
+  }
+
+  function renderPayoutFlow(payroll) {
+    var handedOff = payroll.status === 'awaiting_signature';
+    return '<section class="payout-flow" aria-label="Payroll progress">' +
+      '<ol><li' + (!handedOff ? ' aria-current="step"' : '') + '><strong>Prepare</strong><span>Review the selected amounts and addresses.</span></li>' +
+      '<li' + (handedOff && !payroll.receiptsMatched ? ' aria-current="step"' : '') + '><strong>Send in Zingo PC</strong><span>Use Testnet and check the fee in your wallet.</span></li>' +
+      '<li' + (payroll.receiptsMatched ? ' aria-current="step"' : '') + '><strong>' +
+      (payroll.receiptsMatched ? 'Receipts matched locally' : 'Check receipts') + '</strong><span>Compare confirmed entries from recipient wallets.</span></li></ol>' +
+      (canCheckReceipts(payroll) ? '<button type="button" class="btn btn--ghost" data-action="open-receipts">Check receipts</button>' : '') +
+      '</section>';
   }
 
   /* ---------- Tiny inline icon set ---------- */
@@ -782,8 +801,9 @@
       '<div><div class="eyebrow">' + badge('Business desk', 'neutral') + badge(PERIOD, 'neutral') + '</div><h1>Payroll</h1>' +
       '<p class="muted">Create a confidential payroll request and hand it to Zingo PC for approval.</p></div>' +
       '<div class="page-head__actions"><button type="button" class="btn btn--ghost" data-action="add-employee">' + icon('plus') + 'Add employee</button>' +
-      '<button type="button" class="btn btn--primary" data-action="open-review"' + (calc.canPlan ? '' : ' disabled') + ' data-focus-key="open-review">Review &amp; Pay All</button></div>' +
+      '<button type="button" class="btn btn--primary" data-action="open-review"' + (calc.canPlan && !state.payroll.receiptsMatched ? '' : ' disabled') + ' data-focus-key="open-review">Review &amp; Pay All</button></div>' +
       '</div>' +
+      renderPayoutFlow(state.payroll) +
 
       '<div class="grid grid--4">' +
       statCard('Total Payroll', esc(calc.tazTotal ? calc.tazTotal + ' TAZ' : '—'), '<span class="mono">' + esc(formatKzt(calc.totalKzt)) + '</span>') +
@@ -820,7 +840,7 @@
       '</section>' +
 
       '<section class="card draft-card">' +
-      '<div class="card__head"><div><h2 class="card__title">Local draft</h2><p class="card__sub">Opt-in only. Saves the synthetic payroll table in this browser — no wallet keys, seeds or secrets.</p></div></div>' +
+      '<div class="card__head"><div><h2 class="card__title">Demo selection</h2><p class="card__sub">Save which demo employees are selected on this device.</p></div></div>' +
       '<label class="check-row"><input type="checkbox" class="checkbox" data-action="toggle-optin"' + (state.draftsOptIn ? ' checked' : '') + ' data-focus-key="optin">' +
       '<span>Save demo employee selection on this device</span></label>' +
       '<div class="draft-card__actions">' +
@@ -833,7 +853,7 @@
       '<div class="sticky-actions">' +
       '<div class="sticky-actions__summary"><span class="muted">Total</span><strong class="mono">' + esc(calc.tazTotal ? calc.tazTotal + ' TAZ' : '—') + '</strong><span class="muted">' + esc(formatKzt(calc.totalKzt)) + '</span></div>' +
       '<div class="sticky-actions__buttons"><button type="button" class="btn btn--ghost" data-action="save-draft"' + (state.draftsOptIn ? '' : ' disabled') + '>Save Selection</button>' +
-      '<button type="button" class="btn btn--primary" data-action="open-review"' + (calc.canPlan ? '' : ' disabled') + '>Review &amp; Pay All</button></div>' +
+      '<button type="button" class="btn btn--primary" data-action="open-review"' + (calc.canPlan && !state.payroll.receiptsMatched ? '' : ' disabled') + '>Review &amp; Pay All</button></div>' +
       '</div>' +
       '</div>';
   }
@@ -969,9 +989,9 @@
       '<div class="steps-box"><h3 class="card__title">How to pay privately with Zingo PC</h3>' +
       '<ol class="steps-list">' +
       '<li>Copy the ZIP-321 request below. It stays on this device and contains recipient addresses and amounts.</li>' +
-      '<li>Open <strong>Zingo PC → Wallet → Pay URI</strong> (Ctrl+Shift+P) and paste the request.</li>' +
+      '<li>In Zingo PC, select <strong>Testnet → Custom</strong> and use <code>https://testnet.fastz.cash:443</code> for the demo. Clear old recipients from Send, then open <strong>Wallet → Pay URI</strong> and paste the request once.</li>' +
       '<li>Compare the network (Testnet), shielded route, every recipient, amount and the fee on the wallet review screen.</li>' +
-      '<li>Approve the transfer in Zingo PC. Hushroll stays at <em>Awaiting signature</em> until the wallet or operator actually verifies the payment.</li>' +
+      '<li>Approve in Zingo PC. Return to <strong>Check receipts</strong> after the recipients see their confirmed payments.</li>' +
       '</ol></div>' +
 
       (state.payroll.copyError ? alertBox('danger', esc(state.payroll.copyError)) : '') +
@@ -982,11 +1002,31 @@
 
       '<div class="modal__actions modal__actions--spread">' +
       '<button type="button" class="btn btn--ghost" data-action="close-modal">Close</button>' +
+      (canCheckReceipts(state.payroll) ? '<button type="button" class="btn btn--ghost" data-action="open-receipts">Check receipts</button>' : '') +
       '<button type="button" class="btn btn--primary" data-action="copy-batch" data-focus-key="copy-batch">' + icon('copy') + (status.key === 'awaiting_signature' ? 'Copy request again' : 'Copy ZIP-321 request') + '</button>' +
       '</div>' +
       fallbackBox;
 
     return modalShell('Review & Pay All', body, 'modal--wide');
+  }
+
+  function renderReceiptModal(state) {
+    var modal = state.modal;
+    var names = computePayroll(state).active.map(function (employee) { return employee.name; });
+    var rows = state.payroll.review.recipients.map(function (recipient, index) {
+      var entered = modal.receipts[index] || {};
+      return '<fieldset class="receipt-row"><legend>' + esc(names[index] || 'Recipient ' + (index + 1)) + '</legend>' +
+        '<span class="muted">Expected ' + esc(recipient.amount_taz) + ' TAZ</span>' +
+        '<label class="field">Received TAZ<input class="input" name="amount-' + index + '" inputmode="decimal" autocomplete="off" value="' + esc(entered.amount || '') + '" required></label>' +
+        '<label class="field">Transaction ID<input class="input input--mono" name="txid-' + index + '" autocomplete="off" spellcheck="false" maxlength="64" value="' + esc(entered.txid || '') + '" required></label>' +
+        '<label class="check-row"><input type="checkbox" name="confirmed-' + index + '"' +
+        (entered.confirmed ? ' checked' : '') + '> Zingo shows at least one confirmation</label></fieldset>';
+    }).join('');
+    return modalShell('Check recipient receipts',
+      '<p class="muted">Use each recipient’s Testnet wallet history in Zingo. The comparison happens in this browser using the values you enter.</p>' +
+      '<form id="receipt-form">' + rows + (modal.error ? alertBox('danger', esc(modal.error)) : '') +
+      '<div class="modal__actions"><button type="submit" class="btn btn--primary">Match receipts</button></div></form>',
+      'modal--wide');
   }
 
   function renderModal(state) {
@@ -996,6 +1036,7 @@
       case 'employee-details': return renderEmployeeDetailsModal(state);
       case 'delete-employee': return renderDeleteModal(state);
       case 'payroll-review': return renderReviewModal(state, computePayroll(state));
+      case 'payroll-receipts': return renderReceiptModal(state);
       default: return '';
     }
   }
@@ -1415,6 +1456,8 @@
       state.payroll.fallbackConfirmed = false;
       state.payroll.manualUri = null;
       state.payroll.copyError = '';
+      state.payroll.receiptsMatched = false;
+      if (state.modal && state.modal.type === 'payroll-receipts') state.modal = null;
       if (state.payroll.status === 'awaiting_signature') state.payroll.status = 'draft';
     }
 
@@ -1570,6 +1613,7 @@
 
       /* Payroll review + wallet handoff */
       openReview: function () {
+        if (state.payroll.receiptsMatched) return false;
         var calc = computePayroll(state);
         if (!calc.canPlan) {
           notify('danger', calc.errors[0] || 'Fix validation errors before reviewing.');
@@ -1593,6 +1637,7 @@
         }
       },
       copyBatch: function () {
+        if (state.payroll.receiptsMatched) return Promise.resolve(false);
         var calc = computePayroll(state);
         var uri;
         try {
@@ -1622,6 +1667,31 @@
             emit();
             return ok;
           });
+      },
+      openReceiptCheck: function () {
+        if (!canCheckReceipts(state.payroll)) return false;
+        state.modal = { type: 'payroll-receipts', receipts: [], error: '' };
+        emit();
+        return true;
+      },
+      matchReceipts: function (receipts) {
+        if (!state.modal || state.modal.type !== 'payroll-receipts' || !canCheckReceipts(state.payroll)) return false;
+        try {
+          var calc = computePayroll(state);
+          state.payroll.review.batchRequest(calc.rows, state.rate);
+          payApi.matchReceipts(state.payroll.review, receipts);
+          state.payroll.receiptsMatched = true;
+          state.payroll.manualUri = null;
+          state.modal = null;
+          notify('ok', 'Receipts matched locally using the Zingo details you entered.');
+          emit();
+          return true;
+        } catch (err) {
+          state.modal.receipts = receipts;
+          state.modal.error = errorMessage(err, 'Could not match the receipts.');
+          emit();
+          return false;
+        }
       },
       toggleFallback: function (checked) {
         state.payroll.fallbackConfirmed = checked === true;
@@ -1958,6 +2028,7 @@
           case 'confirm-delete': controller.confirmDeleteEmployee(el.getAttribute('data-id')); break;
           case 'open-review': controller.openReview(); break;
           case 'copy-batch': controller.copyBatch(); break;
+          case 'open-receipts': controller.openReceiptCheck(); break;
           case 'prepare-fallback': controller.prepareFallback(); break;
           case 'copy-single': controller.copySingle(Number(el.getAttribute('data-index'))); break;
           case 'save-draft': controller.saveDraft(); break;
@@ -2006,6 +2077,19 @@
       });
 
       root.addEventListener('submit', function (e) {
+        if (e.target && e.target.id === 'receipt-form') {
+          e.preventDefault();
+          var form = new FormData(e.target);
+          var review = controller.getState().payroll.review;
+          if (review) controller.matchReceipts(review.recipients.map(function (_, index) {
+            return {
+              amount: form.get('amount-' + index),
+              txid: form.get('txid-' + index),
+              confirmed: form.has('confirmed-' + index)
+            };
+          }));
+          return;
+        }
         if (e.target && e.target.id === 'employee-form') {
           e.preventDefault();
           var fields = ['name', 'email', 'position', 'salaryAmount', 'currency', 'address', 'status'];
