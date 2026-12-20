@@ -78,6 +78,8 @@
   function setServiceHealthOffline(reason) {
   serviceHealth.ready = false;
   serviceHealth.error = reason || 'Review service offline';
+  var statusEl = document.querySelector('[role="status"][aria-live="polite"]');
+  if (statusEl) statusEl.textContent = reason || 'Review service offline';
   }
 
   /* ---------- Helpers for consent-change detection and active-order restore ---------- */
