@@ -22,7 +22,10 @@ def wallet_rpc(binary, *args):
 
 def reconcile_receipt(store, order):
     binary = os.environ.get("HUSHROLL_ZCASH_CLI")
-    if not binary or order["state"] not in {"awaiting_payment", "expired"}:
+    recheck = order["verification"] == "provider_confirmed"
+    if recheck and not binary:
+        raise ReviewError(503, "wallet_unavailable", "Reconnect the service wallet to verify this receipt.")
+    if not recheck and (not binary or order["state"] not in {"awaiting_payment", "expired"}):
         return order
     chain = wallet_rpc(binary, "getblockchaininfo")
     if not isinstance(chain, dict) or chain.get("chain") != "test":
@@ -32,7 +35,7 @@ def reconcile_receipt(store, order):
     if not isinstance(notes, list) or not all(isinstance(note, dict) for note in notes):
         raise ReviewError(502, "invalid_receipt", "Unexpected service wallet response.")
     received = [note for note in notes if note.get("address") == address]
-    if not received:
+    if not received and not recheck:
         return order
     if len(received) != 1:
         raise ReviewError(409, "ambiguous_receipt", "Multiple notes require operator reconciliation.")
@@ -49,5 +52,10 @@ def reconcile_receipt(store, order):
             or type(tx.get("confirmations")) is not int or tx["confirmations"] < 1
             or type(tx.get("blocktime")) is not int):
         raise ReviewError(409, "unconfirmed_receipt", "A confirmed wallet transaction is required.")
+    if recheck:
+        if (order["txid"] != txid.lower()
+                or not order["created_at"] <= tx["blocktime"] < order["expires_at"]):
+            raise ReviewError(409, "receipt_mismatch", "The original receipt could not be verified.")
+        return order
     return store.confirm(order["id"], txid=txid, received_zats=order["expected_zats"],
                          address=address, network="testnet", wallet_blocktime=tx["blocktime"])

@@ -123,6 +123,15 @@ class ReviewStore:
                     )
                 """)
                 db.execute("CREATE INDEX IF NOT EXISTS review_browser ON review_sessions(browser)")
+                db.execute("""
+                    CREATE TABLE IF NOT EXISTS review_retries (
+                        order_id TEXT NOT NULL REFERENCES review_orders(id),
+                        previous_provider_id TEXT PRIMARY KEY,
+                        request_key TEXT UNIQUE NOT NULL, authorized_cents INTEGER NOT NULL,
+                        created_at INTEGER NOT NULL
+                    )
+                """)
+                db.execute("CREATE INDEX IF NOT EXISTS retries_by_order ON review_retries(order_id)")
                 db.execute("BEGIN IMMEDIATE")
                 yield db
         finally:
@@ -130,7 +139,11 @@ class ReviewStore:
 
     @staticmethod
     def _order(db, order_id):
-        order = db.execute("SELECT * FROM review_orders WHERE id = ?", (order_id,)).fetchone()
+        order = db.execute("""
+            SELECT o.*, COALESCE((
+                SELECT request_key FROM review_retries WHERE order_id = o.id ORDER BY rowid DESC LIMIT 1
+            ), o.id) AS request_key FROM review_orders o WHERE id = ?
+        """, (order_id,)).fetchone()
         if order is None:
             raise ReviewError(404, "unknown_order", "Review order was not found.")
         return order
@@ -232,6 +245,23 @@ class ReviewStore:
             """, (int(time.time()), order_id)).rowcount
             return self._order(db, order_id), bool(changed)
 
+    def reserve_retry(self, order_id, previous_id, cap):
+        with self.transaction() as db:
+            now = int(time.time())
+            changed = db.execute("""
+                UPDATE review_orders SET state = 'generating', generation_started_at = ?,
+                    provider_order_id = NULL
+                WHERE id = ? AND state = 'failed' AND provider_order_id = ?
+                    AND txid IS NOT NULL AND received_zats = expected_zats AND verification IS NOT NULL
+            """, (now, order_id, previous_id)).rowcount
+            if not changed:
+                raise ReviewError(409, "retry_conflict", "Review the current attempt before authorizing a retry.")
+            db.execute("""
+                INSERT INTO review_retries (order_id, previous_provider_id, request_key, authorized_cents, created_at)
+                VALUES (?, ?, ?, ?, ?)
+            """, (order_id, previous_id, secrets.token_urlsafe(24), cap, now))
+            return self._order(db, order_id)
+
     def reconcile_if_stale(self, order_id):
         with self.transaction() as db:
             db.execute("""
@@ -241,8 +271,13 @@ class ReviewStore:
             """, (order_id, int(time.time()) - POST_GRACE))
             return self._order(db, order_id)
 
-    def record_provider_id(self, order_id, provider_id):
+    def record_provider_id(self, order_id, provider_id, *, request_key):
         with self.transaction() as db:
+            current = self._order(db, order_id)
+            if current["request_key"] != request_key:
+                return current
+            if db.execute("SELECT 1 FROM review_retries WHERE previous_provider_id = ?", (provider_id,)).fetchone():
+                raise ReviewError(409, "provider_conflict", "This provider order belongs to an earlier attempt.")
             try:
                 db.execute("""
                     UPDATE review_orders SET provider_order_id = ?
@@ -256,16 +291,22 @@ class ReviewStore:
                 raise ReviewError(409, "provider_conflict", "The provider order does not match the reservation.")
             return order
 
-    def mark_uncertain(self, order_id):
+    def mark_uncertain(self, order_id, *, request_key):
         with self.transaction() as db:
+            current = self._order(db, order_id)
+            if current["request_key"] != request_key:
+                return current
             db.execute("""
                 UPDATE review_orders SET state = 'needs_reconciliation'
                 WHERE id = ? AND state = 'generating'
             """, (order_id,))
             return self._order(db, order_id)
 
-    def finish(self, order_id, state, text=None, model=None, charged_cents=None):
+    def finish(self, order_id, state, text=None, model=None, charged_cents=None, *, request_key):
         with self.transaction() as db:
+            current = self._order(db, order_id)
+            if current["request_key"] != request_key:
+                return current
             db.execute("""
                 UPDATE review_orders SET state = ?, result_text = ?, model = ?, charged_cents = ?
                 WHERE id = ? AND state IN ('generating', 'needs_reconciliation')

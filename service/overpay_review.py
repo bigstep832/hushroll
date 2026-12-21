@@ -124,7 +124,7 @@ class Overpay:
             raise ProviderError("The authorization ceiling is outside the listing bounds.")
 
     def place(self, order):
-        session = order["id"]
+        session = order["request_key"]
         data = self._request("/orders", idempotency_key=session, payload={
             "listing_id": self.listing_id,
             "buyer_note": json.dumps({

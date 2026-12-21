@@ -6,7 +6,7 @@ import sys
 import time
 
 from .overpay_review import ProviderError, configured_overpay
-from .review_flow import generate_report, refresh_report
+from .review_flow import generate_report, refresh_report, retry_failed
 from .review_store import ReviewError, configured_store
 
 
@@ -42,6 +42,10 @@ def main():
     resume.add_argument("--order-id", required=True)
     resume.add_argument("--wait-seconds", type=int, default=0, help="Poll this existing order for up to N seconds.")
     resume.add_argument("--authorize-cents", type=int, help="Permit one generation up to this many US cents.")
+    retry = commands.add_parser("retry", help="Authorize one new credit spend for a verified failed attempt.")
+    retry.add_argument("--order-id", required=True)
+    retry.add_argument("--failed-provider-id", required=True)
+    retry.add_argument("--authorize-cents", required=True, type=int)
     commands.add_parser("export", help="Write local aggregate reconciliation totals as CSV.")
     commands.add_parser("preflight", help="Check public Overpay listing, model and authorization ceiling.")
     args = parser.parse_args()
@@ -60,6 +64,8 @@ def main():
         store = configured_store()
         if args.command == "invoice":
             order = store.read(args.order_id)
+            if order["state"] == "failed":
+                print("Failed provider ID:", order["provider_order_id"])
             print("Network: testnet")
             print("State:", order["state"])
             print("Assigned address:", order["service_address"])
@@ -71,6 +77,10 @@ def main():
         elif args.command == "orders":
             for row in store.list_orders():
                 print(row["id"], row["state"])
+        elif args.command == "retry":
+            order = retry_failed(store, args.order_id, configured_overpay(),
+                                 args.failed_provider_id, args.authorize_cents)
+            print(order["state"])
         elif args.command == "resume":
             order = resume_order(store, args.order_id, configured_overpay(), args.authorize_cents, args.wait_seconds)
             print(order["state"])

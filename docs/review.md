@@ -182,3 +182,35 @@ applies to this invocation. After interruption, a reserved order is reconciled
 by provider ID or session without a second paid request. A completed order
 prints its stored report. Wallet RPC and paid generation were tested offline
 with synthetic responses; live receipt and charge verification remain pending.
+
+### Retry a failed report without a new Testnet invoice
+
+Only the local operator can request another paid attempt. First inspect the
+existing invoice and check its failed provider ID against the Overpay order
+and credit history. A failed delivery may still have cost credits.
+
+```sh
+.venv/bin/python -m service.operator invoice --order-id="$order_id"
+```
+
+Obtain fresh permission from the credit owner for the configured model and
+spending limit. Set `failed_id` to the inspected provider ID and `limit` to
+the newly approved ceiling in US cents. This command can spend credits.
+
+```sh
+.venv/bin/python -m service.operator retry --order-id="$order_id" --failed-provider-id="$failed_id" --authorize-cents "$limit"
+```
+
+The operator command checks the failure again with Overpay and atomically
+reserves one attempt for that failed ID. The original invoice, receipt and
+summary remain attached to the order. SQLite records the previous provider
+ID, new session key, time and effective spending cap. A repeated command for
+the same failed ID cannot authorize another purchase. Use `resume` without
+an authorization flag to check delivery. An unknown outcome requires
+reconciliation. Browser Generate and ordinary resume never retry a failure.
+
+For wallet-confirmed orders, keep the original receipt unspent and the
+service wallet accessible until generation succeeds. Before each purchase
+the service checks the same confirmed Testnet note again. A missing,
+changed or ambiguous receipt blocks generation pending operator review.
+Manually verified receipts continue to rely on the operator's attestation.

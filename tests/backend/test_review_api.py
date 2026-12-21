@@ -92,8 +92,12 @@ class ReviewApiTests(unittest.TestCase):
         self.assertEqual(response["verification"], "provider_confirmed")
         self.assertIsNone(response["payment_uri"])
         self.assertEqual(self.provider.posts, 0)
-        for _ in range(2):
-            self.assertEqual(self.client.post(path + "/generate", json={}).status_code, 200)
+        self.assertEqual(self.client.post(path + "/generate", json={}).status_code, 503)
+        self.assertEqual(self.provider.posts, 0)
+        with patch.dict(os.environ, {"HUSHROLL_ZCASH_CLI": "offline-cli"}), patch(
+                "service.wallet_receipt.wallet_rpc", side_effect=[{"chain": "test"}, [note], tx]):
+            for _ in range(2):
+                self.assertEqual(self.client.post(path + "/generate", json={}).status_code, 200)
         self.assertEqual(self.provider.posts, 1)
 
     def test_paid_review_through_real_routes(self):

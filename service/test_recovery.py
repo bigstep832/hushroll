@@ -81,3 +81,12 @@ class RecoveryTests(unittest.TestCase):
         with self.assertRaises(ReviewError):
             self.resume(25)
         self.assertEqual(self.provider.posts, 0)
+
+    def test_wallet_change_after_confirmation_blocks_spending(self):
+        self.assertEqual(self.resume()["state"], "payment_confirmed")
+        for notes in ([], [self.note, self.note], [{**self.note, "amount": Decimal("0.002")}]):
+            self.notes = notes
+            with self.assertRaises(ReviewError):
+                self.resume(25)
+        self.assertEqual(self.provider.posts, 0)
+        self.assertEqual(self.store.read(self.order["id"])["txid"], self.note["txid"])
